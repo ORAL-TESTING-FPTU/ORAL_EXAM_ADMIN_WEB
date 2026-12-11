@@ -46,6 +46,8 @@ type CandidateProgress = Candidate & {
 };
 type Session = {
   id: string; code: string; name: string; subject: string; startsAt: string; endsAt: string;
+
+  lateUploadGraceSeconds?: number;
   examCode: string | null; formSourceId: string | null; examRevisionNo: number | null;
   examChecksum: string | null; examImportedAt: string | null; status: string; proctors: User[]; candidates: Candidate[];
 };
@@ -312,6 +314,8 @@ export default function AdminDashboard() {
     const formSourceId = String(data.get('formSourceId') ?? '').trim();
     const created = await perform(() => request('/api/v1/exam-sessions', { method: 'POST', body: JSON.stringify({
       code: data.get('code'), name: data.get('name'), subject: data.get('subject'), startsAt, endsAt, examCode: data.get('examCode'),
+
+      lateUploadGraceSeconds: Number(data.get('lateUploadGraceSeconds') ?? 0),
       ...(formSourceId ? { formSourceId } : {}),
     }) }), 'Đã tạo ca thi ở trạng thái Nháp.');
     if (created) { form.reset(); setActiveTab('sessions'); }
@@ -410,12 +414,14 @@ export default function AdminDashboard() {
     event.preventDefault(); if (!selected) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    const body: Record<string, FormDataEntryValue | null> = {
+    const body: Record<string, unknown> = {
       ...Object.fromEntries(data.entries()),
       formSourceId: String(data.get('formSourceId') ?? '').trim() || null,
     };
     body.startsAt = new Date(String(body.startsAt)).toISOString();
     body.endsAt = new Date(String(body.endsAt)).toISOString();
+
+    body.lateUploadGraceSeconds = Number(body.lateUploadGraceSeconds ?? 0);
     await perform(() => request(`/api/v1/exam-sessions/${selected.id}`, { method: 'PATCH', body: JSON.stringify(body) }), 'Đã lưu thông tin ca thi.');
   }
 
@@ -666,6 +672,8 @@ export default function AdminDashboard() {
                       <label>Mã ca<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
                       <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>Mã đề<input name="examCode" required defaultValue={selected.examCode ?? ''} placeholder="VD: SPEAKING-A" /></label><label>ID nguồn đề (UUID)<input name="formSourceId" defaultValue={selected.formSourceId ?? ''} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" maxLength={36} /></label>
                       <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.startsAt))} /></label><label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.endsAt))} /></label>
+
+                      <label>Gia h&#7841;n t&#7843;i audio (gi&#226;y)<input name="lateUploadGraceSeconds" type="number" min={0} max={3600} step={30} defaultValue={selected.lateUploadGraceSeconds ?? 0} /><small>M&#225;y ch&#7911; gi&#7899;i h&#7841;n t&#7889;i &#273;a b&#7857;ng 10% th&#7901;i l&#432;&#7907;ng ca thi.</small></label>
                     </div>
                     <div className="form-end"><button className="button secondary" disabled={busy}>Lưu thay đổi</button></div>
                   </form> : null}
@@ -756,6 +764,8 @@ export default function AdminDashboard() {
                       <div className="session-create-fields session-create-fields-two session-create-dates">
                         <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(Date.now() + 86400000))} /></label>
                         <label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(Date.now() + 90000000))} /></label>
+
+                        <label>Gia h&#7841;n t&#7843;i audio (gi&#226;y)<input name="lateUploadGraceSeconds" type="number" min={0} max={3600} step={30} defaultValue={0} /><small>M&#225;y ch&#7911; gi&#7899;i h&#7841;n t&#7889;i &#273;a b&#7857;ng 10% th&#7901;i l&#432;&#7907;ng ca thi.</small></label>
                       </div>
                     </section>
                     <footer className="session-create-footer"><button className="button primary" disabled={busy || previewingExam}><LuPlus aria-hidden="true" />Tạo ca thi</button></footer>
