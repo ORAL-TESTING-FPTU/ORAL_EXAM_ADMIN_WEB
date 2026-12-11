@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { LuPlus, LuUserRoundPlus, LuUsers } from 'react-icons/lu';
+import { LuPlus, LuSearch, LuUserRoundPlus, LuUsers } from 'react-icons/lu';
 
 export type Student = {
   id: string;
@@ -56,15 +56,15 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
   return (
     <>
       <section className="page-heading">
-        <div><h1>Sinh viên</h1><p className="muted">Quản lý tài khoản trường dùng để đăng nhập vào thi.</p></div>
+        <div><p className="eyebrow">QUẢN TRỊ TÀI KHOẢN</p><h1>Sinh viên</h1><p className="muted">Quản lý tài khoản trường dùng để đăng nhập vào thi.</p></div>
         <div className="heading-count"><strong>{students.length}</strong><span>sinh viên</span></div>
       </section>
       <section className="panel create-panel">
         <div className="panel-title">
           <div className="section-icon blue"><LuUserRoundPlus aria-hidden="true" /></div>
-          <div><h2>{editedStudent ? 'Sửa tài khoản sinh viên' : 'Cấp tài khoản sinh viên'}</h2></div>
+          <div><h2>{editedStudent ? 'Sửa tài khoản sinh viên' : 'Cấp tài khoản sinh viên'}</h2><p className="muted">{editedStudent ? 'Cập nhật thông tin hoặc đặt mật khẩu mới.' : 'Tạo thông tin đăng nhập cho sinh viên.'}</p></div>
         </div>
-        <form key={editedStudent?.id ?? 'new'} className="form-grid user-form" onSubmit={(event) => void save(event)}>
+        <form key={editedStudent?.id ?? 'new'} className="form-grid student-form" onSubmit={(event) => void save(event)}>
           <label>Tài khoản trường<input name="username" required maxLength={100} pattern="[^\s]+" defaultValue={editedStudent?.username ?? ''} placeholder="VD: sv240123" autoComplete="off" /></label>
           <label>Họ và tên<input name="fullName" required minLength={2} maxLength={160} defaultValue={editedStudent?.fullName ?? ''} /></label>
           <label>Email liên hệ (tùy chọn)<input name="email" type="email" maxLength={254} defaultValue={editedStudent?.email ?? ''} /></label>
@@ -79,8 +79,11 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
       </section>
       <section className="panel directory-panel">
         <div className="section-heading directory-heading">
-          <h2>Danh sách sinh viên</h2>
-          <input type="search" aria-label="Tìm sinh viên" placeholder="Tìm tên hoặc tài khoản" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <div><h2>Danh sách sinh viên</h2><p className="muted">Tài khoản có thể liên kết với thí sinh trong ca thi.</p></div>
+          <div className="student-directory-tools">
+            {query ? <span className="student-match-count">{matched.length} / {students.length}</span> : null}
+            <label className="student-search"><LuSearch aria-hidden="true" /><input type="search" aria-label="Tìm sinh viên" placeholder="Tìm tên hoặc tài khoản" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          </div>
         </div>
         {matched.length ? (
           <ul className="directory-list student-list">
@@ -101,7 +104,7 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
             ))}
           </ul>
         ) : (
-          <div className="empty-state directory-empty"><LuUsers aria-hidden="true" /><strong>{students.length ? 'Không tìm thấy sinh viên' : 'Chưa có tài khoản sinh viên'}</strong></div>
+          <div className="empty-state directory-empty student-empty"><LuUsers aria-hidden="true" /><strong>{students.length ? 'Không tìm thấy sinh viên' : 'Chưa có tài khoản sinh viên'}</strong><p>{students.length ? 'Thử tìm bằng tên, email hoặc tài khoản trường.' : 'Tạo tài khoản đầu tiên bằng biểu mẫu phía trên.'}</p></div>
         )}
       </section>
     </>

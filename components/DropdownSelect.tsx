@@ -1,0 +1,165 @@
+'use client';
+
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { LuCheck, LuChevronDown, LuSearch } from 'react-icons/lu';
+
+export type DropdownOption = {
+  value: string;
+  label: string;
+  secondaryLabel?: string;
+  optionTitle?: string;
+  optionDescription?: string;
+  searchText?: string;
+  leading?: ReactNode;
+};
+
+type DropdownSelectProps = {
+  options: DropdownOption[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  ariaLabel: string;
+  name?: string;
+  required?: boolean;
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
+  className?: string;
+};
+
+function normalize(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('vi').replace(/đ/g, 'd');
+}
+
+export default function DropdownSelect({
+  options,
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+  name,
+  required = false,
+  searchable = false,
+  searchPlaceholder = 'Tìm kiếm...',
+  emptyMessage = 'Không có kết quả phù hợp.',
+  className = '',
+}: DropdownSelectProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const selected = options.find((option) => option.value === value);
+  const filteredOptions = useMemo(() => {
+    const needle = normalize(query.trim());
+    if (!searchable || !needle) return options;
+    return options.filter((option) => normalize(option.searchText ?? `${option.label} ${option.secondaryLabel ?? ''}`).includes(needle));
+  }, [options, query, searchable]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (searchable) searchRef.current?.focus();
+    else listRef.current?.focus();
+  }, [open, searchable]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onEscape);
+    };
+  }, [open]);
+
+  function choose(option: DropdownOption) {
+    onChange(option.value);
+    setOpen(false);
+    setQuery('');
+    triggerRef.current?.focus();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLDivElement>) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex((index) => Math.min(index + 1, filteredOptions.length - 1));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex((index) => Math.max(index - 1, 0));
+    } else if (event.key === 'Enter' && filteredOptions[activeIndex]) {
+      event.preventDefault();
+      choose(filteredOptions[activeIndex]);
+    }
+  }
+
+  function toggleOpen() {
+    if (!open) {
+      setQuery('');
+      setActiveIndex(0);
+    }
+    setOpen((current) => !current);
+  }
+
+  return (
+    <div className={`dropdown-select ${open ? 'is-open ' : ''}${className}`.trim()} ref={rootRef}>
+      {name ? <input type="hidden" name={name} value={value} /> : null}
+      <button
+        ref={triggerRef}
+        className={`dropdown-select-trigger${open ? ' is-open' : ''}`}
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-required={required || undefined}
+        aria-invalid={required && !value ? true : undefined}
+        onClick={toggleOpen}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            if (!open) toggleOpen();
+          }
+        }}
+      >
+        <span className="dropdown-select-value">
+          {selected ? <>
+            {selected.leading ? <span className="dropdown-select-leading">{selected.leading}</span> : null}
+            <span className="dropdown-select-copy"><strong>{selected.label}</strong>{selected.secondaryLabel ? <small>{selected.secondaryLabel}</small> : null}</span>
+          </> : <span className="dropdown-select-placeholder">{placeholder}</span>}
+        </span>
+        <LuChevronDown aria-hidden="true" />
+      </button>
+      {open ? <div className="dropdown-select-popover">
+        {searchable ? <div className="dropdown-select-search"><LuSearch aria-hidden="true" /><input ref={searchRef} type="search" value={query} placeholder={searchPlaceholder} aria-label={searchPlaceholder} aria-controls={listId} aria-activedescendant={filteredOptions[activeIndex] ? `${listId}-option-${activeIndex}` : undefined} onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); }} onKeyDown={handleKeyDown} /></div> : null}
+        <div ref={listRef} className="dropdown-select-options" id={listId} role="listbox" aria-label={ariaLabel} tabIndex={searchable ? undefined : -1} aria-activedescendant={!searchable && filteredOptions[activeIndex] ? `${listId}-option-${activeIndex}` : undefined} onKeyDown={searchable ? undefined : handleKeyDown}>
+          {filteredOptions.length ? filteredOptions.map((option, index) => <div
+            id={`${listId}-option-${index}`}
+            className={`dropdown-select-option${value === option.value ? ' is-selected' : ''}${activeIndex === index ? ' is-active' : ''}`}
+            role="option"
+            aria-selected={value === option.value}
+            key={option.value}
+            onMouseEnter={() => setActiveIndex(index)}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => choose(option)}
+          >
+            {option.leading ? <span className="dropdown-select-leading">{option.leading}</span> : null}
+            <span className="dropdown-select-copy"><strong>{option.optionTitle ?? option.label}</strong>{(option.optionDescription ?? option.secondaryLabel) ? <small>{option.optionDescription ?? option.secondaryLabel}</small> : null}</span>
+            {value === option.value ? <LuCheck className="dropdown-select-check" aria-hidden="true" /> : null}
+          </div>) : <div className="dropdown-select-empty">{emptyMessage}</div>}
+        </div>
+      </div> : null}
+    </div>
+  );
+}

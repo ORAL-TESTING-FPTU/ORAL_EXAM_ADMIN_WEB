@@ -1,17 +1,19 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   LuArrowRight,
+  LuArrowLeft,
   LuCalendarCheck2,
   LuCalendarClock,
   LuCalendarDays,
   LuCheck,
   LuCircleX,
+  LuDownload,
+  LuEye,
   LuHash,
   LuLayoutDashboard,
-  LuLayoutGrid,
-  LuList,
   LuPlay,
   LuPlus,
   LuRefreshCw,
@@ -19,16 +21,20 @@ import {
   LuUserRoundPlus,
   LuUsers,
   LuX,
+  LuTrash2,
 } from 'react-icons/lu';
 import WorkspaceSidebar, { type WorkspaceSidebarSection, type WorkspaceTab } from '@/components/WorkspaceSidebar';
 import StudentDirectory, { type Student, type StudentChanges } from '@/components/StudentDirectory';
+import StudentCombobox from '@/components/StudentCombobox';
+import DropdownSelect from '@/components/DropdownSelect';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type User = { id: string; email: string; fullName: string; role: 'COUNCIL' | 'PROCTOR' };
-type Candidate = { id: string; candidateRef: string; fullName: string; attendanceStatus: 'PENDING' | 'PRESENT' | 'ABSENT' | null; studentId: string | null };
+type Candidate = { id: string; candidateRef: string; fullName: string; studentId: string | null };
 type Session = {
   id: string; code: string; name: string; subject: string; startsAt: string; endsAt: string;
-  examCode: string | null; status: string; proctors: User[]; candidates: Candidate[];
+  examCode: string | null; formSourceId: string | null; examRevisionNo: number | null;
+  examChecksum: string | null; examImportedAt: string | null; status: string; proctors: User[]; candidates: Candidate[];
 };
 type Proctor = User;
 
@@ -73,11 +79,31 @@ export default function AdminDashboard() {
   const [proctors, setProctors] = useState<Proctor[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [selectedId, setSelectedId] = useState('');
-  const [sessionView, setSessionView] = useState<'cards' | 'table'>('cards');
+  const [sessionDetailOpen, setSessionDetailOpen] = useState(false);
+  const [detailTab, setDetailTab] = useState<'config' | 'students' | 'proctors'>('config');
+  const [candidateStudentId, setCandidateStudentId] = useState('');
+  const [assignedProctorId, setAssignedProctorId] = useState('');
+  const [sessionPage, setSessionPage] = useState(1);
+  const [sessionPageSize, setSessionPageSize] = useState(10);
+  const [candidatePage, setCandidatePage] = useState(1);
+  const [candidatePageSize, setCandidatePageSize] = useState(10);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('tab');
+    const sessionIdFromUrl = params.get('sessionId');
+    if (sessionIdFromUrl) {
+      setActiveTab('sessions');
+      setSelectedId(sessionIdFromUrl);
+      setSessionDetailOpen(true);
+    } else if (tab && ['overview', 'sessions', 'create-session', 'proctors', 'students'].includes(tab)) {
+      setActiveTab(tab as WorkspaceTab);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -106,12 +132,38 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(''), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!error) return;
+    const timeout = window.setTimeout(() => setError(''), 8000);
+    return () => window.clearTimeout(timeout);
+  }, [error]);
+
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
+  useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setDetailTab('config'); setCandidatePage(1); }, [selected?.id]);
+  const sessionPageCount = Math.max(1, Math.ceil(sessions.length / sessionPageSize));
+  const currentSessionPage = Math.min(sessionPage, sessionPageCount);
+  const visibleSessions = sessions.slice((currentSessionPage - 1) * sessionPageSize, currentSessionPage * sessionPageSize);
+  const firstVisibleSession = sessions.length ? (currentSessionPage - 1) * sessionPageSize + 1 : 0;
+  const lastVisibleSession = Math.min(currentSessionPage * sessionPageSize, sessions.length);
+  const detailCandidateCount = selected?.candidates.length ?? 0;
+  const candidatePageCount = Math.max(1, Math.ceil(detailCandidateCount / candidatePageSize));
+  const currentCandidatePage = Math.min(candidatePage, candidatePageCount);
+  const visibleCandidates = selected?.candidates.slice((currentCandidatePage - 1) * candidatePageSize, currentCandidatePage * candidatePageSize) ?? [];
+  const firstVisibleCandidate = detailCandidateCount ? (currentCandidatePage - 1) * candidatePageSize + 1 : 0;
+  const lastVisibleCandidate = Math.min(currentCandidatePage * candidatePageSize, detailCandidateCount);
+  useEffect(() => { if (candidatePage > candidatePageCount) setCandidatePage(candidatePageCount); }, [candidatePage, candidatePageCount]);
   const studentById = new Map(students.map((student) => [student.id, student]));
   const assignedStudents = new Set(selected?.candidates.map((candidate) => candidate.studentId));
   const availableStudents = students.filter((student) => student.isActive && student.username && !assignedStudents.has(student.id));
+  const availableProctors = proctors.filter((proctor) => !selected?.proctors.some((assigned) => assigned.id === proctor.id));
   const canEditRoster = user?.role === 'COUNCIL' && (selected?.status === 'DRAFT' || selected?.status === 'SCHEDULED');
-  const canLinkExisting = canEditRoster || (user?.role === 'COUNCIL' && selected?.status === 'IN_PROGRESS');
 
   async function perform(action: () => Promise<unknown>, message: string): Promise<boolean> {
     setBusy(true); setError(''); setNotice('');
@@ -130,8 +182,10 @@ export default function AdminDashboard() {
     const data = new FormData(form);
     const startsAt = new Date(String(data.get('startsAt'))).toISOString();
     const endsAt = new Date(String(data.get('endsAt'))).toISOString();
+    const formSourceId = String(data.get('formSourceId') ?? '').trim();
     const created = await perform(() => request('/api/v1/exam-sessions', { method: 'POST', body: JSON.stringify({
       code: data.get('code'), name: data.get('name'), subject: data.get('subject'), startsAt, endsAt, examCode: data.get('examCode'),
+      ...(formSourceId ? { formSourceId } : {}),
     }) }), 'Đã tạo ca thi ở trạng thái Nháp.');
     if (created) { form.reset(); setActiveTab('sessions'); }
   }
@@ -169,44 +223,67 @@ export default function AdminDashboard() {
     event.preventDefault(); if (!selected) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    const candidateRef = String(data.get('candidateRef')).trim();
     const studentId = String(data.get('studentId') || '');
-    const fullName = String(data.get('fullName')).trim();
-    if (!studentId && !fullName) {
+    const student = availableStudents.find((item) => item.id === studentId);
+    if (!student?.username) {
       setNotice('');
-      setError('Chọn tài khoản trường hoặc nhập họ và tên thí sinh.');
+      setError('Vui lòng chọn sinh viên từ danh sách.');
       return;
     }
     const added = await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates`, { method: 'POST', body: JSON.stringify({
-      candidateRef, studentId: studentId || undefined, fullName: fullName || undefined,
+      candidateRef: student.username, studentId, fullName: student.fullName,
     }) }), 'Đã thêm thí sinh.');
-    if (added) form.reset();
-  }
-
-  async function linkCandidate(event: FormEvent<HTMLFormElement>, candidateId: string) {
-    event.preventDefault();
-    if (!selected) return;
-    const data = new FormData(event.currentTarget);
-    await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}/student`, {
-      method: 'PUT', body: JSON.stringify({ studentId: data.get('studentId') }),
-    }), 'Đã gắn tài khoản trường.');
+    if (added) {
+      form.reset();
+      setCandidateStudentId('');
+      setCandidatePage(Math.ceil((selected.candidates.length + 1) / candidatePageSize));
+    }
   }
 
   async function assignProctor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    await perform(() => request(`/api/v1/exam-sessions/${selected.id}/proctors`, { method: 'POST', body: JSON.stringify({ userId: data.get('userId') }) }), 'Đã phân công giám thị.');
+    const userId = String(data.get('userId') || '');
+    if (!userId) {
+      setError('Vui lòng chọn giám thị.');
+      return;
+    }
+    const assigned = await perform(() => request(`/api/v1/exam-sessions/${selected.id}/proctors`, { method: 'POST', body: JSON.stringify({ userId }) }), 'Đã phân công giám thị.');
+    if (assigned) {
+      form.reset();
+      setAssignedProctorId('');
+    }
   }
 
   async function updateSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    const body = Object.fromEntries(data.entries());
+    const body: Record<string, FormDataEntryValue | null> = {
+      ...Object.fromEntries(data.entries()),
+      formSourceId: String(data.get('formSourceId') ?? '').trim() || null,
+    };
     body.startsAt = new Date(String(body.startsAt)).toISOString();
     body.endsAt = new Date(String(body.endsAt)).toISOString();
     await perform(() => request(`/api/v1/exam-sessions/${selected.id}`, { method: 'PATCH', body: JSON.stringify(body) }), 'Đã lưu thông tin ca thi.');
+  }
+
+  async function importExamPackage() {
+    if (!selected?.formSourceId) {
+      setError('Vui lòng nhập và lưu formSourceId trước khi tải đề.');
+      return;
+    }
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const { importedExam } = await request<{ importedExam: { revisionNo: number; checksum: string } }>(
+        `/api/v1/exam-sessions/${selected.id}/exam-package/import`, { method: 'POST' },
+      );
+      setNotice(`Đã tải và ghim đề revision ${importedExam.revisionNo} (${importedExam.checksum.slice(0, 12)}…).`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể tải đề từ kho đề.');
+    } finally { setBusy(false); }
   }
 
   async function removeProctor(userId: string) {
@@ -222,11 +299,9 @@ export default function AdminDashboard() {
     await perform(() => request(path, { method: 'PATCH', body: JSON.stringify({ status }) }), `Đã cập nhật: ${statusLabel[status]}.`);
   }
 
-  async function attendance(candidateId: string, attendanceStatus: string) {
+  async function removeCandidate(candidateId: string) {
     if (!selected) return;
-    await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}/attendance`, {
-      method: 'PATCH', body: JSON.stringify({ attendanceStatus }),
-    }), 'Đã lưu điểm danh.');
+    await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}`, { method: 'DELETE' }), 'Đã xóa thí sinh khỏi ca thi.');
   }
 
   if (loading && !user) return <main className="center-state">Đang kiểm tra phiên đăng nhập…</main>;
@@ -267,7 +342,7 @@ export default function AdminDashboard() {
         activeTab={activeTab}
         sections={navSections}
         user={user}
-        onNavigate={setActiveTab}
+        onNavigate={(tab) => { setActiveTab(tab); if (tab === 'sessions') setSessionDetailOpen(false); }}
         onLogout={() => void logout()}
       />
       <section className="workspace">
@@ -280,9 +355,19 @@ export default function AdminDashboard() {
             </button>
           </div>
         </header>
+        {error || notice ? <div className="toast-stack">
+          {error ? <div className="toast error" role="alert">
+            <span className="toast-icon"><LuCircleX aria-hidden="true" /></span>
+            <span className="toast-content"><strong>Có lỗi xảy ra</strong><span>{error}</span></span>
+            <button className="toast-close" type="button" aria-label="Đóng thông báo lỗi" onClick={() => setError('')}><LuX aria-hidden="true" /></button>
+          </div> : null}
+          {notice ? <div className="toast success" role="status">
+            <span className="toast-icon"><LuCheck aria-hidden="true" /></span>
+            <span className="toast-content"><strong>Thao tác thành công</strong><span>{notice}</span></span>
+            <button className="toast-close" type="button" aria-label="Đóng thông báo" onClick={() => setNotice('')}><LuX aria-hidden="true" /></button>
+          </div> : null}
+        </div> : null}
         <div className="content">
-          {error ? <div className="flash error" role="alert">{error}</div> : null}
-          {notice ? <div className="flash success" role="status">{notice}</div> : null}
           {activeTab === 'overview' ? (
             <>
               <section className="page-heading">
@@ -300,7 +385,7 @@ export default function AdminDashboard() {
                   <button className="button secondary inline-action" type="button" onClick={() => setActiveTab('sessions')}>Tất cả ca <LuArrowRight aria-hidden="true" /></button>
                 </div>
                 {scheduledSessions.length ? <div className="overview-session-list">{scheduledSessions.map((item) => (
-                  <button className="overview-session-row" key={item.id} type="button" onClick={() => { setSelectedId(item.id); setActiveTab('sessions'); }}>
+                  <button className="overview-session-row" key={item.id} type="button" onClick={() => { setSelectedId(item.id); setSessionDetailOpen(true); setActiveTab('sessions'); }}>
                     <span className="overview-session-icon"><LuCalendarDays aria-hidden="true" /></span>
                     <span className="overview-session-copy"><strong>{item.name}</strong><small>{item.code} · {item.subject} · {dateLabel(item.startsAt)}</small></span>
                     <span className="overview-session-exam-code"><LuHash aria-hidden="true" />{item.examCode || 'Chưa có mã đề'}</span>
@@ -314,88 +399,91 @@ export default function AdminDashboard() {
 
           {activeTab === 'sessions' ? (
             <>
-              <section className="page-heading">
-                <div><p className="eyebrow">ĐIỀU HÀNH KỲ THI</p><h1>Ca thi</h1><p className="muted">{tabMeta.sessions.description}</p></div>
-                <div className="heading-actions"><div className="heading-count"><strong>{sessions.length}</strong><span>ca thi</span></div>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>
+              <section className="page-heading session-page-heading">
+                <div><p className="eyebrow">ĐIỀU HÀNH KỲ THI</p><h1>{sessionDetailOpen ? 'Chi tiết ca thi' : 'Ca thi'}</h1><p className="muted">{sessionDetailOpen && selected ? `${selected.name} · ${selected.code} · ${selected.subject}` : tabMeta.sessions.description}</p></div>
+                <div className="heading-actions">{sessionDetailOpen ? <button className="button secondary" type="button" onClick={() => setSessionDetailOpen(false)}><LuArrowLeft aria-hidden="true" />Quay lại danh sách</button> : <><div className="heading-count"><strong>{sessions.length}</strong><span>ca thi</span></div>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</>}</div>
               </section>
-              <div className="section-heading session-section-heading"><div><h2>Danh sách ca</h2><p className="muted">Chọn một ca để xem roster và thao tác.</p></div><div className="session-heading-tools"><div className="session-view-toggle" role="group" aria-label="Kiểu hiển thị danh sách ca">
-                <button className={sessionView === 'cards' ? 'active' : ''} type="button" aria-pressed={sessionView === 'cards'} onClick={() => setSessionView('cards')}><LuLayoutGrid aria-hidden="true" /><span>Thẻ</span></button>
-                <button className={sessionView === 'table' ? 'active' : ''} type="button" aria-pressed={sessionView === 'table'} onClick={() => setSessionView('table')}><LuList aria-hidden="true" /><span>Bảng</span></button>
-              </div><div className="status-legend"><span><i className="dot green" /> Đã lên lịch</span><span><i className="dot amber" /> Đang thi</span></div></div></div>
-              <div className={`session-layout ${sessionView === 'table' ? 'table-view' : ''}`}>
+              {!sessionDetailOpen ? <>
+              <div className="section-heading session-section-heading"><div><h2>Danh sách ca</h2><p className="muted">Chọn mã ca để mở chi tiết và thao tác.</p></div><div className="session-heading-tools"><div className="status-legend"><span><i className="dot green" /> Đã lên lịch</span><span><i className="dot amber" /> Đang thi</span></div></div></div>
+              <div className="session-layout list-only table-view">
                 <section className="panel session-list" aria-label="Danh sách ca thi">
-                  {sessionView === 'cards' ? sessions.length ? sessions.map((item) => <button key={item.id} type="button" className={`session-row ${selected?.id === item.id ? 'selected' : ''}`} aria-pressed={selected?.id === item.id} onClick={() => setSelectedId(item.id)}>
-                    <div className="session-row-top"><strong>{item.code}</strong><span className={`badge ${item.status.toLowerCase()}`}>{statusLabel[item.status] ?? item.status}</span></div>
-                    <h3>{item.name}</h3><p>{item.subject} · Mã đề: {item.examCode || 'Chưa có'}</p><small>{dateLabel(item.startsAt)}</small>
-                    <div className="row-meta"><span><LuUserCheck aria-hidden="true" /> {item.proctors.length} giám thị</span><span><LuUsers aria-hidden="true" /> {item.candidates.length} thí sinh</span></div>
-                  </button>) : <div className="empty-state"><LuCalendarDays aria-hidden="true" /><strong>Chưa có ca thi</strong><p>{user.role === 'COUNCIL' ? 'Tạo ca thi đầu tiên để bắt đầu quản lý.' : 'Hội đồng chưa phân công ca cho bạn.'}</p>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div> : sessions.length ? <div className="session-table-scroll"><table className="session-table"><thead><tr><th>Mã ca</th><th>Tên kỳ thi</th><th>Môn thi</th><th>Mã đề</th><th>Bắt đầu</th><th>Thí sinh</th><th>Trạng thái</th></tr></thead><tbody>{sessions.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected' : ''}>
-                    <td><button className="session-table-select" type="button" aria-pressed={selected?.id === item.id} onClick={() => setSelectedId(item.id)}>{item.code}</button></td>
+                  {sessions.length ? <><div className="session-table-scroll"><table className="session-table"><thead><tr><th>Mã ca</th><th>Tên kỳ thi</th><th>Môn thi</th><th>Mã đề</th><th>Bắt đầu</th><th>Thí sinh</th><th>Trạng thái</th></tr></thead><tbody>{visibleSessions.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected' : ''}>
+                    <td><button className="session-table-select" type="button" aria-pressed={selected?.id === item.id} onClick={() => { setSelectedId(item.id); setSessionDetailOpen(true); }}>{item.code}</button></td>
                     <td className="session-table-name">{item.name}</td><td>{item.subject}</td><td>{item.examCode || <span className="table-muted">Chưa có mã đề</span>}</td><td>{dateLabel(item.startsAt)}</td><td>{item.candidates.length}</td><td><span className={`badge ${item.status.toLowerCase()}`}>{statusLabel[item.status] ?? item.status}</span></td>
-                  </tr>)}</tbody></table></div> : <div className="empty-state"><LuCalendarDays aria-hidden="true" /><strong>Chưa có ca thi</strong><p>{user.role === 'COUNCIL' ? 'Tạo ca thi đầu tiên để bắt đầu quản lý.' : 'Hội đồng chưa phân công ca cho bạn.'}</p>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>}
+                  </tr>)}</tbody></table></div><div className="session-table-pagination">
+                    <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleSession}–{lastVisibleSession}</strong> trong <strong>{sessions.length}</strong> ca</span>
+                    <div className="session-pagination-controls"><button type="button" disabled={currentSessionPage <= 1} aria-label="Trang trước" onClick={() => setSessionPage(currentSessionPage - 1)}>Trước</button><span>Trang <strong>{currentSessionPage}</strong> / {sessionPageCount}</span><button type="button" disabled={currentSessionPage >= sessionPageCount} aria-label="Trang sau" onClick={() => setSessionPage(currentSessionPage + 1)}>Sau</button></div>
+                    <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số ca mỗi trang" value={String(sessionPageSize)} onChange={(value) => { setSessionPageSize(Number(value)); setSessionPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
+                  </div></> : <div className="empty-state"><LuCalendarDays aria-hidden="true" /><strong>Chưa có ca thi</strong><p>{user.role === 'COUNCIL' ? 'Tạo ca thi đầu tiên để bắt đầu quản lý.' : 'Hội đồng chưa phân công ca cho bạn.'}</p>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>}
                 </section>
-                {selected ? <section className="panel detail-panel" aria-label={`Chi tiết ca ${selected.code}`}>
-                  <div className="detail-head"><div><span className="eyebrow">CHI TIẾT CA THI</span><h2>{selected.name}</h2><p className="muted">{selected.code} · {selected.subject}</p></div><span className={`badge large ${selected.status.toLowerCase()}`}>{statusLabel[selected.status] ?? selected.status}</span></div>
-                  <div className="detail-facts"><div><small>THỜI GIAN</small><strong>{dateLabel(selected.startsAt)}</strong><span>đến {new Date(selected.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span></div><div><small>MÃ ĐỀ</small><strong><LuHash aria-hidden="true" />{selected.examCode || 'Chưa có mã đề'}</strong></div></div>
+              </div>
+              </> : null}
+                {sessionDetailOpen && selected ? <section key={`session-detail-${selected.id}`} className="panel detail-panel" aria-label={`Chi tiết ca ${selected.code}`}>
+                  <div className="detail-head"><div><span className="eyebrow">CHI TIẾT CA THI</span><h2>{selected.name}</h2><p className="muted">{selected.code} · {selected.subject}</p></div><div className="detail-head-side">
+                    <div className={`detail-status-card ${selected.status.toLowerCase()}`} aria-label={`Trạng thái: ${statusLabel[selected.status] ?? selected.status}`}><span className="detail-status-indicator" /><span><small>TRẠNG THÁI</small><strong>{statusLabel[selected.status] ?? selected.status}</strong></span></div>
+                  </div></div>
+                  <div className="detail-tabs" role="tablist" aria-label="Thông tin ca thi">
+                    <button id="detail-tab-config" className={detailTab === 'config' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'config'} aria-controls="detail-panel-config" onClick={() => setDetailTab('config')}>Cấu hình ca thi</button>
+                    <button id="detail-tab-students" className={detailTab === 'students' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'students'} aria-controls="detail-panel-students" onClick={() => setDetailTab('students')}>Sinh viên<span className="detail-tab-count">{selected.candidates.length}</span></button>
+                    <button id="detail-tab-proctors" className={detailTab === 'proctors' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'proctors'} aria-controls="detail-panel-proctors" onClick={() => setDetailTab('proctors')}>Giám thị<span className="detail-tab-count">{selected.proctors.length}</span></button>
+                  </div>
+                  {detailTab === 'config' ? <div id="detail-panel-config" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-config">
+                  <div className="detail-facts"><div><small>THỜI GIAN</small><strong>{dateLabel(selected.startsAt)}</strong><span>đến {new Date(selected.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span></div><div><small>MÃ ĐỀ</small><strong><LuHash aria-hidden="true" />{selected.examCode || 'Chưa có mã đề'}</strong></div><div className="detail-facts-actions">
+                    {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <>
+                      {selected.status === 'DRAFT' ? <button className="button primary" disabled={busy} onClick={() => void updateStatus('SCHEDULED')}>Đưa lên lịch</button> : <button className="button primary" disabled={busy} onClick={() => void updateStatus('IN_PROGRESS')}><LuPlay aria-hidden="true" />Bắt đầu ca</button>}
+                      <button className="button danger-quiet" disabled={busy} onClick={() => void updateStatus('CANCELLED')}><LuCircleX aria-hidden="true" />Hủy ca</button>
+                    </> : null}
+                    {selected.status === 'IN_PROGRESS' ? <button className="button primary" disabled={busy} onClick={() => void updateStatus('COMPLETED')}><LuCheck aria-hidden="true" />Kết thúc ca</button> : null}
+                  </div></div>
+                  {user.role === 'COUNCIL' ? <div className="exam-import-panel">
+                    <div className="exam-import-copy"><strong>Đề thi đã nạp</strong>{selected.examRevisionNo ? <span>Revision {selected.examRevisionNo} · {selected.examChecksum?.slice(0, 12)}… · {selected.examImportedAt ? dateLabel(selected.examImportedAt) : ''}</span> : <span>{selected.formSourceId ? 'Chưa tải đề từ kho.' : 'Nhập ID nguồn đề rồi lưu để bắt đầu nạp.'}</span>}</div>
+                    <div className="exam-import-actions">
+                      {selected.examRevisionNo ? <Link className="button secondary" href={`/sessions/${selected.id}/exam`}><LuEye aria-hidden="true" />Xem đề đã nạp</Link> : null}
+                      {selected.status === 'DRAFT' || selected.status === 'SCHEDULED' ? <button className="button secondary" type="button" disabled={busy || !selected.formSourceId} onClick={() => void importExamPackage()}><LuDownload aria-hidden="true" />{selected.examRevisionNo ? 'Tải bản duyệt mới' : 'Tải đề từ kho'}</button> : <span className="exam-import-locked">Ca đã bắt đầu</span>}
+                    </div>
+                  </div> : null}
                   {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <form key={selected.id} className="form-grid edit-form" onSubmit={(event) => void updateSession(event)}>
-                    <label>Mã ca<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
-                    <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>Mã đề<input name="examCode" required defaultValue={selected.examCode ?? ''} placeholder="VD: SPEAKING-A" /></label>
-                    <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.startsAt))} /></label><label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.endsAt))} /></label>
+                    <div className="edit-form-heading"><span><LuCalendarCheck2 aria-hidden="true" /></span><div><strong>Thông tin cấu hình</strong><small>Cập nhật thông tin và thời gian của ca thi.</small></div></div>
+                    <div className="edit-form-fields">
+                      <label>Mã ca<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
+                      <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>Mã đề<input name="examCode" required defaultValue={selected.examCode ?? ''} placeholder="VD: SPEAKING-A" /></label><label>ID nguồn đề (UUID)<input name="formSourceId" defaultValue={selected.formSourceId ?? ''} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" maxLength={36} /></label>
+                      <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.startsAt))} /></label><label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.endsAt))} /></label>
+                    </div>
                     <div className="form-end"><button className="button secondary" disabled={busy}>Lưu thay đổi</button></div>
                   </form> : null}
-                  {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <div className="detail-actions">
-                    {selected.status === 'DRAFT' ? <button className="button primary" disabled={busy} onClick={() => void updateStatus('SCHEDULED')}>Đưa lên lịch</button> : null}
-                    <button className="button danger-quiet" disabled={busy} onClick={() => void updateStatus('CANCELLED')}><LuCircleX aria-hidden="true" />Hủy ca</button>
+
                   </div> : null}
-                  {selected.status === 'SCHEDULED' ? <div className="detail-actions"><button className="button primary" disabled={busy} onClick={() => void updateStatus('IN_PROGRESS')}><LuPlay aria-hidden="true" />Bắt đầu ca</button></div> : null}
-                  {selected.status === 'IN_PROGRESS' ? <div className="detail-actions"><button className="button primary" disabled={busy} onClick={() => void updateStatus('COMPLETED')}><LuCheck aria-hidden="true" />Kết thúc ca</button></div> : null}
-                  <div className="roster-head"><div><h3>Thí sinh</h3><span>{selected.candidates.length} người trong danh sách</span></div></div>
+                  {detailTab === 'students' || detailTab === 'proctors' ? <div className="detail-participants detail-participants-single">
+                  {detailTab === 'students' ? <section className="participant-section candidate-section">
+                  <div className="roster-head participant-head"><div className="participant-heading"><span className="participant-icon"><LuUsers aria-hidden="true" /></span><div><h3>Thí sinh</h3><span>Danh sách dự thi của ca</span></div></div><span className="participant-count">{selected.candidates.length} sinh viên</span></div>
+                  <div className="candidate-management-card">
                   {canEditRoster ? (
-                    <form key={selected.id} className="form-grid roster-form" onSubmit={(event) => void addCandidate(event)}>
-                      <label>Mã thí sinh<input name="candidateRef" required maxLength={100} /></label>
-                      <label>Tài khoản trường<select name="studentId" defaultValue="">
-                        <option value="">Chọn sinh viên</option>
-                        {availableStudents.map((student) => <option key={student.id} value={student.id}>{student.username} · {student.fullName}</option>)}
-                      </select></label>
-                      <label>Họ và tên khi chưa có tài khoản<input name="fullName" minLength={2} maxLength={200} /></label>
+                    <form key={`roster-add-${selected.id}`} className="form-grid roster-form" onSubmit={(event) => void addCandidate(event)}>
+                      <div className="roster-student-field"><StudentCombobox students={availableStudents} value={candidateStudentId} onChange={setCandidateStudentId} /></div>
                       <div className="form-end"><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Thêm thí sinh</button></div>
                     </form>
                   ) : null}
-                  <div className="roster">
-                    {selected.candidates.length ? selected.candidates.map((candidate, index) => {
-                      const linkedStudent = candidate.studentId ? studentById.get(candidate.studentId) : undefined;
-                      return (
-                        <div className="roster-entry" key={candidate.id}>
-                          <div className="candidate-row">
-                            <div className="candidate-index">{String(index + 1).padStart(2, '0')}</div>
-                            <div className="candidate-name">
-                              <strong>{candidate.fullName}</strong>
-                              <small>{candidate.candidateRef}{candidate.studentId ? ` · ${linkedStudent?.username ?? 'Đã gắn tài khoản'}` : ' · Chưa gắn tài khoản'}</small>
-                            </div>
-                            {selected.status !== 'COMPLETED' && selected.status !== 'CANCELLED' ? (
-                              <select aria-label={`Điểm danh ${candidate.fullName}`} disabled={busy} value={candidate.attendanceStatus === 'PENDING' ? '' : candidate.attendanceStatus ?? ''} onChange={(event) => void attendance(candidate.id, event.target.value)}>
-                                <option value="" disabled>Chưa điểm danh</option><option value="PRESENT">Có mặt</option><option value="ABSENT">Vắng</option>
-                              </select>
-                            ) : <span className="attendance-readonly">{candidate.attendanceStatus === 'PRESENT' ? 'Có mặt' : candidate.attendanceStatus === 'ABSENT' ? 'Vắng' : 'Chưa điểm danh'}</span>}
-                          </div>
-                          {canLinkExisting && (!candidate.studentId || canEditRoster) && availableStudents.length ? (
-                            <form className="inline-form roster-link" onSubmit={(event) => void linkCandidate(event, candidate.id)}>
-                              <select name="studentId" aria-label={`Tài khoản trường cho ${candidate.fullName}`} required defaultValue="">
-                                <option value="" disabled>{candidate.studentId ? 'Chọn tài khoản thay thế' : 'Chọn tài khoản trường'}</option>
-                                {availableStudents.map((student) => <option key={student.id} value={student.id}>{student.username} · {student.fullName}</option>)}
-                              </select>
-                              <button className="button secondary compact" disabled={busy}>{candidate.studentId ? 'Đổi tài khoản' : 'Gắn tài khoản'}</button>
-                            </form>
-                          ) : null}
-                        </div>
-                      );
-                    }) : <p className="roster-empty">Chưa thêm thí sinh vào ca này.</p>}
+                  {selected.candidates.length ? <><div className="candidate-table-wrap"><table className="candidate-table"><thead><tr><th>STT</th><th>Sinh viên</th>{canEditRoster ? <th className="candidate-table-actions-heading">Thao tác</th> : null}</tr></thead><tbody>{visibleCandidates.map((candidate, index) => {
+                    const linkedStudent = candidate.studentId ? studentById.get(candidate.studentId) : undefined;
+                    return <tr key={candidate.id}>
+                      <td className="candidate-table-index">{String((currentCandidatePage - 1) * candidatePageSize + index + 1).padStart(2, '0')}</td>
+                      <td><div className="candidate-table-student"><span className="candidate-table-avatar">{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="candidate-table-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? linkedStudent?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></div></td>
+                      {canEditRoster ? <td className="candidate-table-actions"><button className="candidate-remove" type="button" disabled={busy} aria-label={`Xóa ${candidate.fullName} khỏi ca thi`} title="Xóa khỏi ca thi" onClick={() => void removeCandidate(candidate.id)}><LuTrash2 aria-hidden="true" /></button></td> : null}
+                    </tr>;
+                  })}</tbody></table></div><div className="session-table-pagination candidate-table-pagination">
+                    <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleCandidate}–{lastVisibleCandidate}</strong> trong <strong>{detailCandidateCount}</strong> sinh viên</span>
+                    <div className="session-pagination-controls"><button type="button" disabled={currentCandidatePage <= 1} aria-label="Trang trước" onClick={() => setCandidatePage(currentCandidatePage - 1)}>Trước</button><span>Trang <strong>{currentCandidatePage}</strong> / {candidatePageCount}</span><button type="button" disabled={currentCandidatePage >= candidatePageCount} aria-label="Trang sau" onClick={() => setCandidatePage(currentCandidatePage + 1)}>Sau</button></div>
+                    <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(candidatePageSize)} onChange={(value) => { setCandidatePageSize(Number(value)); setCandidatePage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
+                  </div></> : <div className="participant-empty"><LuUsers aria-hidden="true" /><span>Chưa có thí sinh trong ca này</span><small>Chọn sinh viên ở phía trên để bắt đầu thêm vào danh sách.</small></div>}
                   </div>
-                  <div className="assigned"><div className="roster-head"><div><h3>Giám thị</h3><span>Được phân công vào ca</span></div></div>
-                    {selected.proctors.length ? <div className="proctor-list">{selected.proctors.map((proctor) => <div className="proctor-chip" key={proctor.id}><span className="avatar small">{proctor.fullName.slice(0, 1)}</span><span><strong>{proctor.fullName}</strong><small>{proctor.email}</small></span>{user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <button className="remove-assignment" type="button" aria-label={`Bỏ phân công ${proctor.fullName}`} onClick={() => void removeProctor(proctor.id)}><LuX aria-hidden="true" /></button> : null}</div>)}</div> : <p className="roster-empty">Chưa phân công giám thị.</p>}
-                    {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') && proctors.length ? <form className="inline-form assign-form" onSubmit={(event) => void assignProctor(event)}><select name="userId" required defaultValue=""><option value="" disabled>Chọn giám thị</option>{proctors.filter((p) => !selected.proctors.some((a) => a.id === p.id)).map((proctor) => <option value={proctor.id} key={proctor.id}>{proctor.fullName} · {proctor.email}</option>)}</select><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Phân công</button></form> : null}
-                  </div>
+                  </section> : null}
+                  {detailTab === 'proctors' ? <section className="participant-section proctor-section">
+                    <div className="roster-head participant-head"><div className="participant-heading"><span className="participant-icon proctor"><LuUserCheck aria-hidden="true" /></span><div><h3>Giám thị</h3><span>Nhân sự được phân công vào ca</span></div></div><span className="participant-count">{selected.proctors.length} giám thị</span></div>
+                    {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') && availableProctors.length ? <form className="inline-form assign-form" onSubmit={(event) => void assignProctor(event)}><DropdownSelect className="assign-form-dropdown" name="userId" required value={assignedProctorId} onChange={setAssignedProctorId} options={availableProctors.map((proctor) => ({ value: proctor.id, label: proctor.fullName, secondaryLabel: proctor.email, searchText: `${proctor.fullName} ${proctor.email}` }))} placeholder="Chọn giám thị" ariaLabel="Chọn giám thị" searchable searchPlaceholder="Tìm giám thị..." /><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Phân công</button></form> : null}
+                    {selected.proctors.length ? <div className="proctor-list">{selected.proctors.map((proctor) => <div className="proctor-chip" key={proctor.id}><span className="avatar small">{proctor.fullName.slice(0, 1)}</span><span><strong>{proctor.fullName}</strong><small>{proctor.email}</small></span>{user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <button className="remove-assignment" type="button" aria-label={`Bỏ phân công ${proctor.fullName}`} onClick={() => void removeProctor(proctor.id)}><LuX aria-hidden="true" /></button> : null}</div>)}</div> : <div className="participant-empty"><LuUserCheck aria-hidden="true" /><span>Chưa phân công giám thị</span><small>Giám thị được phân công sẽ hiển thị tại đây.</small></div>}
+                  </section> : null}
+                  </div> : null}
                 </section> : null}
-              </div>
             </>
           ) : null}
 
@@ -408,7 +496,7 @@ export default function AdminDashboard() {
                   <label>Mã ca<input name="code" required minLength={2} placeholder="VD: speaking-01" /></label>
                   <label>Tên kỳ thi<input name="name" required minLength={2} placeholder="Kỳ thi học kỳ 1" /></label>
                   <label>Môn thi<input name="subject" required placeholder="Tiếng Anh" /></label>
-                  <label>Mã đề<input name="examCode" required placeholder="VD: SPEAKING-A" /></label>
+                  <label>Mã đề<input name="examCode" required placeholder="VD: SPEAKING-A" /></label><label>ID nguồn đề (UUID)<input name="formSourceId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" maxLength={36} /></label>
                   <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(Date.now() + 86400000))} /></label>
                   <label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(Date.now() + 90000000))} /></label>
                   <div className="form-end"><button className="button primary" disabled={busy}><LuPlus aria-hidden="true" />Tạo ca thi</button></div>
