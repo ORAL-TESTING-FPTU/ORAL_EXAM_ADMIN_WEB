@@ -173,9 +173,8 @@ export default function AdminDashboard() {
 
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
   useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setDetailTab('config'); setCandidatePage(1); }, [selected?.id]);
-  const shouldStreamProgress = activeTab === 'sessions' && sessionDetailOpen && Boolean(selected) && selected?.status === 'IN_PROGRESS' && detailTab === 'progress';
   useEffect(() => {
-    if (!shouldStreamProgress || !selected) return;
+    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status !== 'IN_PROGRESS' || detailTab !== 'progress') return;
     setProgressConnection('connecting');
     setProgressError('');
     const stream = new EventSource(`${API}/api/v1/exam-sessions/${selected.id}/progress/stream`, { withCredentials: true });
@@ -203,7 +202,7 @@ export default function AdminDashboard() {
       setProgressConnection('reconnecting');
     };
     return () => stream.close();
-  }, [shouldStreamProgress, selected?.id, selected?.status, progressRefreshKey, load]);
+  }, [activeTab, sessionDetailOpen, selected?.id, selected?.status, detailTab, progressRefreshKey, load]);
   useEffect(() => {
     if (selected?.status !== 'IN_PROGRESS' && detailTab === 'progress') setDetailTab('config');
   }, [selected?.status, detailTab]);
