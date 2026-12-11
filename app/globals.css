@@ -491,7 +491,7 @@
 .exam-review-summary span { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid #e5ece7; border-radius: 8px; background: #fafcfb; color: #52675c; font-size: 10px; }
 .exam-review-summary svg { width: 14px; height: 14px; color: #478674; }
 .exam-review-summary strong { font-weight: 700; }
-.exam-review-content { padding: 0 26px 24px; }
+.exam-review-content { padding: 0 20px 20px; }
 .exam-review-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 0; border-top: 1px solid #edf1ee; }
 .exam-review-toolbar>div { display: grid; gap: 3px; }
 .exam-review-toolbar>div>strong { color: #34483e; font-size: 12px; }
@@ -522,7 +522,7 @@
 .exam-review-part-stats strong { color: #455c50; font-size: 10px; }
 .exam-review-part-stats small { color: #849188; font-size: 9px; }
 .exam-review-chevron { width: 15px; height: 15px; flex: 0 0 15px; color: #829188; transition: transform .16s; }
-.exam-review-sections { padding: 8px 12px 12px; }
+.exam-review-sections { padding: 4px 8px 10px; }
 .exam-review-section { border-bottom: 1px solid #edf1ee; }
 .exam-review-section:last-child { border-bottom: 0; }
 .exam-review-section>summary { display: flex; min-height: 48px; align-items: center; gap: 14px; padding: 8px 9px; cursor: pointer; list-style: none; }
@@ -531,16 +531,29 @@
 .exam-review-section-copy strong { overflow: hidden; color: #3c5146; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .exam-review-section-copy small,.exam-review-section-time { color: #849188; font-size: 9px; }
 .exam-review-section-time { flex: 0 0 auto; text-align: right; }
-.exam-review-section-body { padding: 0 9px 13px 46px; }
+.exam-review-section-body { padding: 0 12px 14px; }
 .exam-review-instructions { margin: 0 0 10px; color: #66776e; font-size: 10px; line-height: 1.55; white-space: pre-wrap; }
 .exam-review-stimulus { margin: 8px 0; padding: 10px 12px; border-left: 2px solid #83b4a3; border-radius: 0 7px 7px 0; background: #f5f9f6; }
 .exam-review-stimulus>strong { color: #55766a; font-size: 9px; }
 .exam-review-stimulus p { margin: 5px 0 0; color: #43574c; font-size: 10px; line-height: 1.6; white-space: pre-wrap; }
 .exam-review-stimulus small { display: block; margin-top: 5px; color: #839087; font-size: 9px; }
-.exam-review-audio { display: block; width: min(100%, 420px); height: 36px; margin-top: 9px; }
-.exam-review-item-image { display: block; max-width: min(100%, 560px); max-height: 320px; margin-top: 9px; border: 1px solid #e3ebe6; border-radius: 8px; object-fit: contain; }
+.exam-audio-player { display: flex; width: min(100%, 520px); min-width: 0; align-items: center; gap: 11px; margin-top: 10px; padding: 10px 12px; border: 1px solid #dfe9e3; border-radius: 10px; background: #f7faf8; }
+.exam-audio-play { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border: 0; border-radius: 50%; background: #176b5d; color: #fff; cursor: pointer; transition: background .16s, transform .16s; }
+.exam-audio-play:hover:not(:disabled) { transform: scale(1.04); background: #10584d; }
+.exam-audio-play:focus-visible { outline: 3px solid #9ccbbb; outline-offset: 2px; }
+.exam-audio-play:disabled { background: #aab8b0; cursor: not-allowed; }
+.exam-audio-play svg { width: 16px; height: 16px; }
+.exam-audio-content { display: grid; min-width: 0; flex: 1; gap: 5px; }
+.exam-audio-heading { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 8px; }
+.exam-audio-heading strong { overflow: hidden; color: #34483e; font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.exam-audio-time { flex: 0 0 auto; color: #697a71; font-size: 10px; font-variant-numeric: tabular-nums; }
+.exam-audio-seek { width: 100%; height: 4px; margin: 3px 0; accent-color: #176b5d; cursor: pointer; }
+.exam-audio-seek:disabled { cursor: not-allowed; opacity: .55; }
+.exam-audio-error { margin: 0; color: #a84d45; font-size: 10px; }
+.exam-audio-element { display: none; }
+.exam-review-item-image { display: block; width: auto; max-width: min(100%, 680px); max-height: 380px; margin-top: 12px; border: 1px solid #dce7e0; border-radius: 11px; background: #f5f8f6; object-fit: contain; }
 .exam-review-items { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
-.exam-review-items li { display: grid; grid-template-columns: 25px minmax(0, 1fr); gap: 9px; padding: 9px 0; border-top: 1px solid #edf1ee; }
+.exam-review-items li { display: grid; grid-template-columns: 25px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid #edf1ee; }
 .exam-review-item-number { display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid #e1eae4; border-radius: 7px; background: #f7faf8; color: #618174; font-size: 9px; font-weight: 700; }
 .exam-review-item-labels { display: flex; gap: 5px; flex-wrap: wrap; }
 .exam-review-item-labels span { padding: 3px 6px; border-radius: 4px; background: #f0f4f1; color: #687970; font-size: 8px; font-weight: 700; }
@@ -568,7 +581,11 @@
   .exam-review-part-stats small { white-space: nowrap; }
   .exam-review-section>summary { gap: 7px; }
   .exam-review-section-time { max-width: 112px; font-size: 8px; }
-  .exam-review-section-body { padding-left: 9px; }
+  .exam-review-sections { padding: 4px 4px 8px; }
+  .exam-review-section-body { padding: 0 8px 12px; }
+  .exam-review-items li { gap: 8px; padding: 10px 0; }
+  .exam-audio-player { gap: 9px; padding: 9px; }
+  .exam-audio-play { width: 34px; height: 34px; flex-basis: 34px; }
 }
 .detail-panel .participant-heading { gap: 12px; }
 .detail-panel .participant-heading h3 { font-size: 14px; letter-spacing: -.01em; }

@@ -1,4 +1,5 @@
 import { LuBookOpen, LuChevronDown, LuClock3, LuFileText, LuHash } from 'react-icons/lu';
+import ExamAudioPlayer from './ExamAudioPlayer';
 
 export type ExamPackagePreviewData = {
   schema: string;
@@ -142,7 +143,7 @@ export default function ExamPackagePreview({ exam, importedExam }: {
                       return content || audioUrl ? <article className="exam-review-stimulus" key={stimulus.sourceId}>
                         <strong>{stimulus.title || prettyLabel(stimulus.type)}</strong>
                         {content ? <p>{content}</p> : null}
-                        {audioUrl ? <audio className="exam-review-audio" controls preload="none" src={audioUrl} aria-label={`Nghe tư liệu ${stimulus.title || prettyLabel(stimulus.type)}`} /> : null}
+                        {audioUrl ? <ExamAudioPlayer src={audioUrl} label={stimulus.title || prettyLabel(stimulus.type)} /> : null}
                         {stimulus.wordCount ? <small>{stimulus.wordCount} từ</small> : null}
                       </article> : null;
                     })}
@@ -153,7 +154,7 @@ export default function ExamPackagePreview({ exam, importedExam }: {
                           <div className="exam-review-item-labels"><span>{prettyLabel(item.type)}</span><span>{prettyLabel(item.skillTag)}</span>{item.questionFormatCode ? <span>{prettyLabel(item.questionFormatCode)}</span> : null}</div>
                           {item.promptText || item.blankPrefix ? <p>{item.promptText || item.blankPrefix}</p> : <p>Không có nội dung câu hỏi.</p>}
                           {safeMediaUrl(item.imageUrl) ? <img className="exam-review-item-image" src={safeMediaUrl(item.imageUrl)!} alt={`Hình minh họa câu ${item.itemNo}`} loading="lazy" /> : null}
-                          {safeMediaUrl(item.audioUrl) ? <audio className="exam-review-audio" controls preload="none" src={safeMediaUrl(item.audioUrl)!} aria-label={`Nghe câu ${item.itemNo}`} /> : null}
+                          {safeMediaUrl(item.audioUrl) ? <ExamAudioPlayer src={safeMediaUrl(item.audioUrl)!} label={`Câu ${item.itemNo}`} /> : null}
                           <small>{item.responseMode === 'SPEAK_ALOUD' ? 'Trả lời nói' : 'Trả lời viết'}{item.responseTimeSec ? ` · ${durationLabel(item.responseTimeSec)}` : ''} · {item.maxPoints} điểm{item.wordTarget ? ` · ${item.wordTarget} từ` : ''}</small>
                         </div>
                       </li>)}
