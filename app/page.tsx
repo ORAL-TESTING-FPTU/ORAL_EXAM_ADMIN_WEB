@@ -9,15 +9,20 @@ import {
   LuCalendarCheck2,
   LuCalendarClock,
   LuCalendarDays,
+  LuClock3,
   LuCheck,
+  LuCircleCheck,
   LuCircleX,
   LuDownload,
   LuEye,
   LuHash,
+  LuHistory,
+  LuListChecks,
   LuLayoutDashboard,
   LuPlay,
   LuPlus,
   LuRefreshCw,
+  LuSearch,
   LuUserCheck,
   LuUserRoundPlus,
   LuUsers,
@@ -45,6 +50,19 @@ type Session = {
   examChecksum: string | null; examImportedAt: string | null; status: string; proctors: User[]; candidates: Candidate[];
 };
 type Proctor = User;
+type StudentActivityEntry = {
+  id: string; studentId: string | null; studentName: string | null; candidateRef: string | null;
+  sessionId: string | null; sessionCode: string | null; submissionId: string | null;
+  action: string; source: 'SERVER' | 'CLIENT'; partIndex: number | null;
+  sectionIndex: number | null; questionIndex: number | null; createdAt: string;
+};
+const activityActionLabels: Record<string, string> = {
+  STUDENT_LOGIN: 'Đăng nhập', EXAM_LIST_VIEWED: 'Mở danh sách ca', EXAM_STARTED: 'Bắt đầu bài thi',
+  EXAM_PACKAGE_LOADED: 'Tải đề thi', EXAM_OPENED: 'Mở bài thi', MIC_CHECK_PASSED: 'Kiểm tra micro',
+  SECTION_STARTED: 'Bắt đầu phần thi', QUESTION_STARTED: 'Mở câu hỏi', ANSWER_STARTED: 'Bắt đầu trả lời',
+  RECORDING_STARTED: 'Bắt đầu ghi âm', RECORDING_SAVED_LOCAL: 'Lưu bản ghi trên máy',
+  RECORDING_FAILED: 'Ghi âm thất bại', EXAM_FINISHED_CLIENT: 'Kết thúc trên máy sinh viên',
+};
 
 const statusLabel: Record<string, string> = { DRAFT: 'Nháp', SCHEDULED: 'Đã lên lịch', IN_PROGRESS: 'Đang thi', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
 const dateLabel = (value: string) => new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -73,7 +91,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       INVALID_TIME_RANGE: 'Thời gian kết thúc phải sau thời gian bắt đầu.',
       SESSION_CHANGED: 'Trạng thái ca thi vừa thay đổi. Hãy làm mới dữ liệu.',
       SESSION_NOT_IN_PROGRESS: 'Ca thi hiện không còn diễn ra.',
-      EXAM_SOURCE_NOT_AVAILABLE: 'Không tìm thấy đề đã duyệt với ID này.',
+      EXAM_SOURCE_NOT_AVAILABLE: 'Đề chưa được duyệt hoặc đã ngưng sử dụng. Chỉ có thể nạp đề đang được duyệt.',
       EXAM_SOURCE_INVALID_PACKAGE: 'Nguồn trả về gói đề không hợp lệ.',
       EXAM_SOURCE_UNAVAILABLE: 'Nguồn đề không khả dụng.',
       EXAM_SOURCE_UNREACHABLE: 'Không kết nối được đến kho đề.',
@@ -96,6 +114,15 @@ export default function AdminDashboard() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [proctors, setProctors] = useState<Proctor[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [activityLogs, setActivityLogs] = useState<StudentActivityEntry[]>([]);
+  const [activityTotal, setActivityTotal] = useState(0);
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityPageSize, setActivityPageSize] = useState(20);
+  const [activitySearch, setActivitySearch] = useState('');
+  const [activityAction, setActivityAction] = useState('');
+  const [activitySessionId, setActivitySessionId] = useState('');
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [sessionDetailOpen, setSessionDetailOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<'config' | 'students' | 'proctors' | 'progress'>('config');
@@ -119,6 +146,9 @@ export default function AdminDashboard() {
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (navigation?.type === 'reload') return;
+
     const params = new URLSearchParams(window.location.search);
     const tab = params.get('tab');
     const sessionIdFromUrl = params.get('sessionId');
@@ -126,7 +156,7 @@ export default function AdminDashboard() {
       setActiveTab('sessions');
       setSelectedId(sessionIdFromUrl);
       setSessionDetailOpen(true);
-    } else if (tab && ['overview', 'sessions', 'create-session', 'proctors', 'students'].includes(tab)) {
+    } else if (tab && ['overview', 'sessions', 'create-session', 'proctors', 'students', 'activity'].includes(tab)) {
       setActiveTab(tab as WorkspaceTab);
     }
   }, []);
@@ -159,6 +189,33 @@ export default function AdminDashboard() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const loadActivity = useCallback(async () => {
+    if (user?.role !== 'COUNCIL') return;
+    setActivityLoading(true);
+    setActivityError('');
+    const params = new URLSearchParams({ page: String(activityPage), pageSize: String(activityPageSize) });
+    if (activitySearch.trim()) params.set('search', activitySearch.trim());
+    if (activityAction) params.set('action', activityAction);
+    if (activitySessionId) params.set('sessionId', activitySessionId);
+    try {
+      const result = await request<{ logs: StudentActivityEntry[]; total: number }>(`/api/v1/student-activity?${params.toString()}`);
+      setActivityLogs(result.logs);
+      setActivityTotal(result.total);
+    } catch (cause) {
+      setActivityError(cause instanceof Error ? cause.message : 'Không tải được nhật ký thi.');
+    } finally { setActivityLoading(false); }
+  }, [user?.role, activityPage, activityPageSize, activitySearch, activityAction, activitySessionId]);
+
+  useEffect(() => {
+    if (activeTab !== 'activity' || user?.role !== 'COUNCIL') return;
+    const timeout = window.setTimeout(() => void loadActivity(), activitySearch ? 250 : 0);
+    return () => window.clearTimeout(timeout);
+  }, [activeTab, user?.role, loadActivity, activitySearch]);
+  useEffect(() => {
+    const pageCount = Math.max(1, Math.ceil(activityTotal / activityPageSize));
+    if (activityPage > pageCount) setActivityPage(pageCount);
+  }, [activityTotal, activityPage, activityPageSize]);
+
   useEffect(() => {
     if (!notice) return;
     const timeout = window.setTimeout(() => setNotice(''), 5000);
@@ -172,7 +229,7 @@ export default function AdminDashboard() {
   }, [error]);
 
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
-  useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setDetailTab('config'); setCandidatePage(1); }, [selected?.id]);
+  useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setCandidatePage(1); if (selected?.status !== 'IN_PROGRESS') setDetailTab('config'); }, [selected?.id]);
   useEffect(() => {
     if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status !== 'IN_PROGRESS' || detailTab !== 'progress') return;
     setProgressConnection('connecting');
@@ -406,6 +463,7 @@ export default function AdminDashboard() {
     'create-session': { label: 'Tạo ca thi', description: 'Lập ca thi mới và chuẩn bị thông tin ban đầu.' },
     proctors: { label: 'Giám thị', description: 'Cấp tài khoản và xem danh sách giám thị.' },
     students: { label: 'Sinh viên', description: 'Quản lý tài khoản sinh viên.' },
+    activity: { label: 'Nhật ký thi', description: 'Theo dõi các mốc thao tác trong bài thi của sinh viên.' },
   };
   const navSections: WorkspaceSidebarSection[] = [
     { label: 'ĐIỀU HÀNH', items: [
@@ -418,14 +476,39 @@ export default function AdminDashboard() {
       { id: 'create-session', label: 'Tạo ca thi', icon: LuCalendarCheck2 },
       { id: 'proctors', label: 'Giám thị', icon: LuUserRoundPlus },
       { id: 'students', label: 'Sinh viên', icon: LuUsers },
+      { id: 'activity', label: 'Nhật ký thi', icon: LuHistory },
     ] });
   }
   const scheduledSessions = sessions
     .filter((item) => item.status === 'SCHEDULED')
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
-    .slice(0, 5);
+    .slice(0, 4);
+  const ongoingSessions = sessions
+    .filter((item) => item.status === 'IN_PROGRESS')
+    .sort((a, b) => new Date(a.endsAt).getTime() - new Date(b.endsAt).getTime());
   const inProgressCount = sessions.filter((item) => item.status === 'IN_PROGRESS').length;
   const candidateCount = sessions.reduce((count, item) => count + item.candidates.length, 0);
+  const sessionStatusSummary = [
+    { key: 'SCHEDULED', label: 'Đã lên lịch', count: sessions.filter((item) => item.status === 'SCHEDULED').length, tone: 'scheduled' },
+    { key: 'IN_PROGRESS', label: 'Đang thi', count: inProgressCount, tone: 'in-progress' },
+    { key: 'DRAFT', label: 'Bản nháp', count: sessions.filter((item) => item.status === 'DRAFT').length, tone: 'draft' },
+    { key: 'COMPLETED', label: 'Hoàn tất', count: sessions.filter((item) => item.status === 'COMPLETED').length, tone: 'completed' },
+    { key: 'CANCELLED', label: 'Đã hủy', count: sessions.filter((item) => item.status === 'CANCELLED').length, tone: 'cancelled' },
+  ];
+  const statusTotal = Math.max(1, sessions.length);
+  const weekStart = new Date();
+  weekStart.setHours(0, 0, 0, 0);
+  const weekSchedule = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(weekStart);
+    date.setDate(weekStart.getDate() + index);
+    const nextDate = new Date(date);
+    nextDate.setDate(date.getDate() + 1);
+    return {
+      date,
+      count: sessions.filter((item) => item.status === 'SCHEDULED' && new Date(item.startsAt) >= date && new Date(item.startsAt) < nextDate).length,
+    };
+  });
+  const weekPeak = Math.max(1, ...weekSchedule.map((day) => day.count));
   const activeTabMeta = tabMeta[activeTab];
   const activeGroup = activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : 'Quản trị';
 
@@ -467,25 +550,66 @@ export default function AdminDashboard() {
                 <div><p className="eyebrow">TRUNG TÂM ĐIỀU HÀNH</p><h1>Tổng quan</h1><p className="muted">{tabMeta.overview.description}</p></div>
               </section>
               <section className="stat-grid" aria-label="Tổng hợp ca thi">
-                <article className="stat-card"><span className="stat-icon"><LuCalendarDays aria-hidden="true" /></span><div className="stat-copy"><span>Tổng số ca</span><strong>{sessions.length}</strong></div></article>
-                <article className="stat-card"><span className="stat-icon"><LuCalendarClock aria-hidden="true" /></span><div className="stat-copy"><span>Đã lên lịch</span><strong>{sessions.filter((item) => item.status === 'SCHEDULED').length}</strong></div></article>
-                <article className="stat-card"><span className="stat-icon"><LuPlay aria-hidden="true" /></span><div className="stat-copy"><span>Đang diễn ra</span><strong>{inProgressCount}</strong></div></article>
-                <article className="stat-card"><span className="stat-icon"><LuUsers aria-hidden="true" /></span><div className="stat-copy"><span>Thí sinh</span><strong>{candidateCount}</strong></div></article>
+                <article className="stat-card"><span className="stat-icon"><LuCalendarDays aria-hidden="true" /></span><div className="stat-copy"><span>Tổng số ca</span><strong>{sessions.length}</strong><small>Trong hệ thống</small></div></article>
+                <article className="stat-card"><span className="stat-icon"><LuCalendarClock aria-hidden="true" /></span><div className="stat-copy"><span>Đã lên lịch</span><strong>{sessionStatusSummary[0].count}</strong><small>Đang chờ tổ chức</small></div></article>
+                <article className="stat-card stat-card-live"><span className="stat-icon"><LuPlay aria-hidden="true" /></span><div className="stat-copy"><span>Đang diễn ra</span><strong>{inProgressCount}</strong><small>{ongoingSessions.reduce((sum, item) => sum + item.candidates.length, 0)} thí sinh trong ca</small></div></article>
+                <article className="stat-card"><span className="stat-icon"><LuUsers aria-hidden="true" /></span><div className="stat-copy"><span>Lượt thí sinh</span><strong>{candidateCount}</strong><small>Tổng trong các ca</small></div></article>
               </section>
-              <section className="panel overview-panel">
-                <div className="section-heading overview-heading">
-                  <div><h2>Ca thi sắp tới</h2><p className="muted">Các ca đã được lên lịch gần nhất.</p></div>
-                  <button className="button secondary inline-action" type="button" onClick={() => setActiveTab('sessions')}>Tất cả ca <LuArrowRight aria-hidden="true" /></button>
-                </div>
-                {scheduledSessions.length ? <div className="overview-session-list">{scheduledSessions.map((item) => (
-                  <button className="overview-session-row" key={item.id} type="button" onClick={() => { setSelectedId(item.id); setSessionDetailOpen(true); setActiveTab('sessions'); }}>
-                    <span className="overview-session-icon"><LuCalendarDays aria-hidden="true" /></span>
-                    <span className="overview-session-copy"><strong>{item.name}</strong><small>{item.code} · {item.subject} · {dateLabel(item.startsAt)}</small></span>
-                    <span className="overview-session-exam-code"><LuHash aria-hidden="true" />{item.examCode || 'Chưa có mã đề'}</span>
-                    <span className={`badge ${item.status.toLowerCase()}`}>{statusLabel[item.status] ?? item.status}</span>
-                    <LuArrowRight className="overview-session-arrow" aria-hidden="true" />
-                  </button>
-                ))}</div> : <div className="empty-state overview-empty"><LuCalendarDays aria-hidden="true" /><strong>Chưa có ca thi sắp tới</strong><p>{user.role === 'COUNCIL' ? 'Tạo ca thi mới để bắt đầu xếp lịch.' : 'Các ca được phân công sẽ hiển thị tại đây.'}</p>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>}
+              <section className="overview-main-grid" aria-label="Tình hình ca thi">
+                <article className="panel overview-panel overview-live-panel">
+                  <div className="overview-panel-heading">
+                    <div className="overview-title-wrap"><span className="overview-heading-icon live"><LuActivity aria-hidden="true" /></span><div><h2>Ca đang diễn ra</h2><p className="muted">Mở theo dõi tiến độ thí sinh của từng ca.</p></div></div>
+                    <span className="overview-count-pill live">{inProgressCount} đang thi</span>
+                  </div>
+                  {ongoingSessions.length ? <div className="overview-session-list">{ongoingSessions.map((item) => (
+                    <button className="overview-session-row overview-live-row" key={item.id} type="button" onClick={() => { setSelectedId(item.id); setSessionDetailOpen(true); setActiveTab('sessions'); setDetailTab('progress'); }}>
+                      <span className="overview-session-icon live"><LuPlay aria-hidden="true" /></span>
+                      <span className="overview-session-copy"><strong>{item.name}</strong><small>{item.code} · {item.subject} · Kết thúc {new Date(item.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</small></span>
+                      <span className="overview-live-candidates"><LuUsers aria-hidden="true" />{item.candidates.length} thí sinh</span>
+                      <span className="overview-live-cta">Theo dõi <LuArrowRight aria-hidden="true" /></span>
+                    </button>
+                  ))}</div> : <div className="overview-compact-empty"><LuCircleCheck aria-hidden="true" /><div><strong>Hiện không có ca thi đang diễn ra</strong><span>Ca được bắt đầu sẽ xuất hiện tại đây.</span></div></div>}
+                </article>
+
+                <article className="panel overview-panel overview-status-panel">
+                  <div className="overview-panel-heading">
+                    <div className="overview-title-wrap"><span className="overview-heading-icon"><LuActivity aria-hidden="true" /></span><div><h2>Phân bố ca thi</h2><p className="muted">Tình trạng hiện tại của các ca.</p></div></div>
+                    <button className="overview-text-action" type="button" onClick={() => setActiveTab('sessions')}>Danh sách <LuArrowRight aria-hidden="true" /></button>
+                  </div>
+                  {sessions.length ? <>
+                    <div className="overview-status-bar" role="img" aria-label={sessionStatusSummary.map((item) => `${item.label}: ${item.count}`).join(', ')}>
+                      {sessionStatusSummary.filter((item) => item.count > 0).map((item) => <span key={item.key} className={`status-segment ${item.tone}`} style={{ width: `${item.count / statusTotal * 100}%` }} />)}
+                    </div>
+                    <div className="overview-status-legend">{sessionStatusSummary.map((item) => <div className="overview-status-item" key={item.key}><span className={`status-dot ${item.tone}`} /><span>{item.label}</span><strong>{item.count}</strong></div>)}</div>
+                  </> : <div className="overview-compact-empty"><LuCalendarDays aria-hidden="true" /><div><strong>Chưa có dữ liệu ca thi</strong><span>Tổng hợp trạng thái sẽ hiển thị sau khi tạo ca.</span></div></div>}
+                </article>
+              </section>
+
+              <section className="overview-bottom-grid" aria-label="Lịch thi">
+                <article className="panel overview-panel overview-week-panel">
+                  <div className="overview-panel-heading">
+                    <div className="overview-title-wrap"><span className="overview-heading-icon"><LuCalendarDays aria-hidden="true" /></span><div><h2>Lịch trong 7 ngày</h2><p className="muted">Số ca đã lên lịch theo ngày bắt đầu.</p></div></div>
+                    <span className="overview-small-total">{sessionStatusSummary[0].count} ca đã lên lịch</span>
+                  </div>
+                  <div className="overview-week-chart" role="img" aria-label={weekSchedule.map((day) => `${day.date.toLocaleDateString('vi-VN', { weekday: 'long' })}: ${day.count} ca`).join(', ')}>
+                    {weekSchedule.map((day) => <div className="overview-week-day" key={day.date.toISOString()}>
+                      <strong>{day.count || ''}</strong><div className="overview-week-track"><span style={{ height: `${Math.max(day.count ? 18 : 4, day.count / weekPeak * 100)}%` }} /></div><small>{day.date.toLocaleDateString('vi-VN', { weekday: 'short' })}</small><time>{day.date.getDate()}/{day.date.getMonth() + 1}</time>
+                    </div>)}
+                  </div>
+                </article>
+                <article className="panel overview-panel overview-upcoming-panel">
+                  <div className="overview-panel-heading">
+                    <div className="overview-title-wrap"><span className="overview-heading-icon"><LuClock3 aria-hidden="true" /></span><div><h2>Ca thi sắp tới</h2><p className="muted">Các lịch gần nhất đang chờ tổ chức.</p></div></div>
+                    <button className="overview-text-action" type="button" onClick={() => setActiveTab('sessions')}>Tất cả ca <LuArrowRight aria-hidden="true" /></button>
+                  </div>
+                  {scheduledSessions.length ? <div className="overview-upcoming-list">{scheduledSessions.map((item) => (
+                    <button className="overview-upcoming-row" key={item.id} type="button" onClick={() => { setSelectedId(item.id); setSessionDetailOpen(true); setActiveTab('sessions'); }}>
+                      <span className="overview-upcoming-date"><strong>{new Date(item.startsAt).getDate()}</strong><small>{new Date(item.startsAt).toLocaleDateString('vi-VN', { month: 'short' })}</small></span>
+                      <span className="overview-session-copy"><strong>{item.name}</strong><small>{item.code} · {item.subject}</small></span>
+                      <span className="overview-upcoming-time">{new Date(item.startsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>
+                    </button>
+                  ))}</div> : <div className="overview-compact-empty"><LuCalendarClock aria-hidden="true" /><div><strong>Chưa có ca thi sắp tới</strong><span>{user.role === 'COUNCIL' ? 'Tạo ca thi để bắt đầu xếp lịch.' : 'Ca được phân công sẽ hiển thị tại đây.'}</span></div>{user.role === 'COUNCIL' ? <button className="button secondary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>}
+                </article>
               </section>
             </>
           ) : null}
@@ -654,6 +778,42 @@ export default function AdminDashboard() {
 
           {activeTab === 'students' && user.role === 'COUNCIL' ? (
             <StudentDirectory students={students} busy={busy} onSave={saveStudent} onSetActive={setStudentActive} />
+          ) : null}
+
+          {activeTab === 'activity' && user.role === 'COUNCIL' ? (
+            <>
+              <section className="page-heading activity-page-heading">
+                <div><p className="eyebrow">GIÁM SÁT BÀI THI</p><h1>Nhật ký thi</h1><p className="muted">Các mốc thao tác trên máy sinh viên, sắp xếp mới nhất trước.</p></div>
+                <div className="activity-total"><strong>{activityTotal}</strong><span>sự kiện</span></div>
+              </section>
+              <section className="activity-toolbar" aria-label="Lọc nhật ký thi">
+                <label className="activity-search"><LuSearch aria-hidden="true" /><input value={activitySearch} onChange={(event) => { setActivitySearch(event.target.value); setActivityPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc mã ca" aria-label="Tìm nhật ký" /></label>
+                <DropdownSelect ariaLabel="Lọc theo hoạt động" value={activityAction} onChange={(value) => { setActivityAction(value); setActivityPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
+                <DropdownSelect ariaLabel="Lọc theo ca thi" value={activitySessionId} onChange={(value) => { setActivitySessionId(value); setActivityPage(1); }} options={[{ value: '', label: 'Tất cả ca thi' }, ...sessions.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}`, searchText: `${item.code} ${item.name}` }))]} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
+                <button className="button secondary activity-refresh" type="button" disabled={activityLoading} onClick={() => void loadActivity()}><LuRefreshCw aria-hidden="true" />Làm mới</button>
+              </section>
+              {activityError ? <div className="activity-error" role="alert">{activityError}</div> : null}
+              <section className="panel activity-log-panel" aria-label="Nhật ký hoạt động thi">
+                {activityLoading && !activityLogs.length ? <div className="activity-empty">Đang tải nhật ký thi…</div> : activityLogs.length ? <>
+                  <div className="session-table-scroll"><table className="session-table activity-table"><thead><tr><th>Thời điểm</th><th>Sinh viên</th><th>MSSV</th><th>Ca thi</th><th>Hoạt động</th><th>Vị trí</th><th>Nguồn</th></tr></thead><tbody>
+                    {activityLogs.map((log) => <tr key={log.id}>
+                      <td className="activity-time">{dateLabel(log.createdAt)}</td>
+                      <td className="session-table-name">{log.studentName || 'Tài khoản đã xóa'}</td>
+                      <td>{log.studentId || '—'}</td>
+                      <td>{log.sessionCode || '—'}</td>
+                      <td><span className={`activity-action ${log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{activityActionLabels[log.action] ?? log.action}</span></td>
+                      <td className="activity-position">{log.partIndex ? `Phần ${log.partIndex}` : ''}{log.sectionIndex ? ` · Mục ${log.sectionIndex}` : ''}{log.questionIndex ? ` · Câu ${log.questionIndex}` : ''}{!log.partIndex && !log.sectionIndex && !log.questionIndex ? '—' : ''}</td>
+                      <td><span className={`activity-source ${log.source.toLowerCase()}`}>{log.source === 'CLIENT' ? 'Máy thi' : 'Máy chủ'}</span></td>
+                    </tr>)}
+                  </tbody></table></div>
+                  <div className="session-table-pagination">
+                    <span className="session-pagination-summary">Hiển thị <strong>{(activityPage - 1) * activityPageSize + 1}–{Math.min(activityPage * activityPageSize, activityTotal)}</strong> trong <strong>{activityTotal}</strong> sự kiện</span>
+                    <div className="session-pagination-controls"><button type="button" disabled={activityPage <= 1 || activityLoading} onClick={() => setActivityPage((page) => page - 1)}>Trước</button><span>Trang <strong>{activityPage}</strong> / {Math.max(1, Math.ceil(activityTotal / activityPageSize))}</span><button type="button" disabled={activityPage >= Math.ceil(activityTotal / activityPageSize) || activityLoading} onClick={() => setActivityPage((page) => page + 1)}>Sau</button></div>
+                    <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số nhật ký mỗi trang" value={String(activityPageSize)} onChange={(value) => { setActivityPageSize(Number(value)); setActivityPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label>
+                  </div>
+                </> : <div className="activity-empty"><LuListChecks aria-hidden="true" /><strong>{activityLoading ? 'Đang tải nhật ký thi…' : 'Chưa có hoạt động thi'}</strong><span>{activityError || 'Sự kiện từ bài thi của sinh viên sẽ xuất hiện tại đây.'}</span></div>}
+              </section>
+            </>
           ) : null}
 
           {activeTab === 'proctors' && user.role === 'COUNCIL' ? (

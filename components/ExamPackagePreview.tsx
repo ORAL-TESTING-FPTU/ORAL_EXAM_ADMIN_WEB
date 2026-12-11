@@ -34,6 +34,7 @@ export type ExamPackagePreviewData = {
           title: string | null;
           content: string | null;
           audioScript: string | null;
+          audioUrl?: string | null;
           wordCount: number | null;
         }>;
         items: Array<{
@@ -41,8 +42,12 @@ export type ExamPackagePreviewData = {
           itemNo: number;
           type: string;
           skillTag: string;
+          questionType?: string | null;
+          questionFormatCode?: string | null;
           responseMode: string;
           promptText: string | null;
+          imageUrl?: string | null;
+          audioUrl?: string | null;
           blankPrefix: string | null;
           wordTarget: number | null;
           responseTimeSec: number | null;
@@ -64,6 +69,14 @@ function durationLabel(seconds: number) {
 
 function prettyLabel(value: string) {
   return value.replaceAll('_', ' ').toLocaleLowerCase('vi-VN').replace(/^\p{L}/u, (letter) => letter.toLocaleUpperCase('vi-VN'));
+}
+
+function safeMediaUrl(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch { return null; }
 }
 
 export default function ExamPackagePreview({ exam, importedExam }: {
@@ -125,12 +138,24 @@ export default function ExamPackagePreview({ exam, importedExam }: {
                     {section.instructions ? <p className="exam-review-instructions">{section.instructions}</p> : null}
                     {section.stimuli.map((stimulus) => {
                       const content = stimulus.content || stimulus.audioScript;
-                      return content ? <article className="exam-review-stimulus" key={stimulus.sourceId}><strong>{stimulus.title || prettyLabel(stimulus.type)}</strong><p>{content}</p>{stimulus.wordCount ? <small>{stimulus.wordCount} từ</small> : null}</article> : null;
+                      const audioUrl = safeMediaUrl(stimulus.audioUrl);
+                      return content || audioUrl ? <article className="exam-review-stimulus" key={stimulus.sourceId}>
+                        <strong>{stimulus.title || prettyLabel(stimulus.type)}</strong>
+                        {content ? <p>{content}</p> : null}
+                        {audioUrl ? <audio className="exam-review-audio" controls preload="none" src={audioUrl} aria-label={`Nghe tư liệu ${stimulus.title || prettyLabel(stimulus.type)}`} /> : null}
+                        {stimulus.wordCount ? <small>{stimulus.wordCount} từ</small> : null}
+                      </article> : null;
                     })}
                     {section.items.length > 0 ? <ol className="exam-review-items">
                       {section.items.map((item) => <li key={item.sourceId}>
                         <span className="exam-review-item-number">{item.itemNo}</span>
-                        <div><div className="exam-review-item-labels"><span>{prettyLabel(item.type)}</span><span>{prettyLabel(item.skillTag)}</span></div><p>{item.promptText || item.blankPrefix || 'Không có nội dung câu hỏi.'}</p><small>{item.responseMode === 'SPEAK_ALOUD' ? 'Trả lời nói' : 'Trả lời viết'}{item.responseTimeSec ? ` · ${durationLabel(item.responseTimeSec)}` : ''} · {item.maxPoints} điểm{item.wordTarget ? ` · ${item.wordTarget} từ` : ''}</small></div>
+                        <div>
+                          <div className="exam-review-item-labels"><span>{prettyLabel(item.type)}</span><span>{prettyLabel(item.skillTag)}</span>{item.questionFormatCode ? <span>{prettyLabel(item.questionFormatCode)}</span> : null}</div>
+                          {item.promptText || item.blankPrefix ? <p>{item.promptText || item.blankPrefix}</p> : <p>Không có nội dung câu hỏi.</p>}
+                          {safeMediaUrl(item.imageUrl) ? <img className="exam-review-item-image" src={safeMediaUrl(item.imageUrl)!} alt={`Hình minh họa câu ${item.itemNo}`} loading="lazy" /> : null}
+                          {safeMediaUrl(item.audioUrl) ? <audio className="exam-review-audio" controls preload="none" src={safeMediaUrl(item.audioUrl)!} aria-label={`Nghe câu ${item.itemNo}`} /> : null}
+                          <small>{item.responseMode === 'SPEAK_ALOUD' ? 'Trả lời nói' : 'Trả lời viết'}{item.responseTimeSec ? ` · ${durationLabel(item.responseTimeSec)}` : ''} · {item.maxPoints} điểm{item.wordTarget ? ` · ${item.wordTarget} từ` : ''}</small>
+                        </div>
                       </li>)}
                     </ol> : <p className="exam-review-empty">Mục này chưa có câu hỏi.</p>}
                   </div>
