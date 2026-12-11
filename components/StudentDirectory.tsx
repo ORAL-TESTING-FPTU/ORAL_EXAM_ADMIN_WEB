@@ -86,23 +86,25 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
           </div>
         </div>
         {matched.length ? (
-          <ul className="directory-list student-list">
-            {matched.map((student) => (
-              <li className="student-row" key={student.id}>
-                <div className="directory-person">
-                  <strong>{student.fullName}</strong>
-                  <small>{student.username ?? 'Chưa có tài khoản trường'}{student.email ? ` · ${student.email}` : ''}</small>
-                </div>
-                <span className={`badge ${student.isActive ? 'scheduled' : 'cancelled'}`}>{student.isActive ? 'Hoạt động' : 'Đã vô hiệu hóa'}</span>
-                <div className="student-actions">
-                  <button className="button secondary compact" type="button" aria-label={`Sửa tài khoản ${student.fullName}`} disabled={busy} onClick={() => setEditedId(student.id)}>Sửa</button>
-                  <button className={`button compact ${student.isActive ? 'danger-quiet' : 'secondary'}`} type="button" disabled={busy} onClick={() => void onSetActive(student, !student.isActive)}>
-                    {student.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <div className="student-table-wrap">
+            <table className="student-table">
+              <thead><tr><th>Tài khoản</th><th>Họ và tên</th><th>Email</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+              <tbody>{matched.map((student) => (
+                <tr key={student.id}>
+                  <td className="student-table-username">{student.username || '—'}</td>
+                  <td className="student-table-name">{student.fullName}</td>
+                  <td className="student-table-email">{student.email || '—'}</td>
+                  <td><span className={`badge ${student.isActive ? 'scheduled' : 'cancelled'}`}>{student.isActive ? 'Hoạt động' : 'Đã vô hiệu hóa'}</span></td>
+                  <td><div className="student-table-actions">
+                    <button className="button secondary compact" type="button" aria-label={`Sửa tài khoản ${student.fullName}`} disabled={busy} onClick={() => setEditedId(student.id)}>Sửa</button>
+                    <button className={`button compact ${student.isActive ? 'danger-quiet' : 'secondary'}`} type="button" disabled={busy} onClick={() => void onSetActive(student, !student.isActive)}>
+                      {student.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'}
+                    </button>
+                  </div></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
         ) : (
           <div className="empty-state directory-empty student-empty"><LuUsers aria-hidden="true" /><strong>{students.length ? 'Không tìm thấy sinh viên' : 'Chưa có tài khoản sinh viên'}</strong><p>{students.length ? 'Thử tìm bằng tên, email hoặc tài khoản trường.' : 'Tạo tài khoản đầu tiên bằng biểu mẫu phía trên.'}</p></div>
         )}
