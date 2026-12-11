@@ -151,3 +151,27 @@
 .sidebar .nav-item{min-height:36px;padding:8px 10px}
 .sidebar-bottom{padding-top:14px}
 @media(max-width:760px){.sidebar{width:60px;padding:14px 8px}}
+
+/* Student accounts and roster linking */
+.student-list { list-style: none; margin: 0; padding: 0; }
+.student-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e8eee9;
+}
+.student-row:last-child { border-bottom: 0; }
+.student-row .directory-person { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.student-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.roster-form { margin: 0 0 16px; }
+.roster-entry { min-width: 0; }
+.roster-link { margin: 4px 0 10px; }
+.roster-link select { min-width: 0; flex: 1; }
+@media (max-width: 620px) {
+  .student-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .student-row .student-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .roster-link { flex-wrap: wrap; }
+  .roster-link select { flex-basis: 100%; }
+}

@@ -21,10 +21,11 @@ import {
   LuX,
 } from 'react-icons/lu';
 import WorkspaceSidebar, { type WorkspaceSidebarSection, type WorkspaceTab } from '@/components/WorkspaceSidebar';
+import StudentDirectory, { type Student, type StudentChanges } from '@/components/StudentDirectory';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type User = { id: string; email: string; fullName: string; role: 'COUNCIL' | 'PROCTOR' };
-type Candidate = { id: string; candidateRef: string; fullName: string; attendanceStatus: string | null };
+type Candidate = { id: string; candidateRef: string; fullName: string; attendanceStatus: 'PENDING' | 'PRESENT' | 'ABSENT' | null; studentId: string | null };
 type Session = {
   id: string; code: string; name: string; subject: string; startsAt: string; endsAt: string;
   examCode: string | null; status: string; proctors: User[]; candidates: Candidate[];
@@ -50,6 +51,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       EMAIL_ALREADY_EXISTS: 'Email này đã có tài khoản.', SESSION_CODE_ALREADY_EXISTS: 'Mã ca thi đã tồn tại.',
       CANDIDATE_ALREADY_IN_SESSION: 'Mã thí sinh đã có trong ca.', INVALID_STATUS_TRANSITION: 'Không thể chuyển trạng thái theo bước này.',
       SESSION_IS_LOCKED: 'Ca thi đã bắt đầu hoặc kết thúc, không thể sửa thông tin.',
+      STUDENT_IDENTIFIER_ALREADY_EXISTS: 'Tài khoản trường hoặc email liên hệ đã tồn tại.',
+      STUDENT_NOT_FOUND: 'Không tìm thấy tài khoản sinh viên phù hợp.',
+      STUDENT_ALREADY_IN_SESSION: 'Tài khoản sinh viên đã được gắn với ca này.',
+      CANDIDATE_ALREADY_LINKED: 'Thí sinh đã có tài khoản được gắn.',
+      INVALID_FULL_NAME: 'Họ và tên phải có ít nhất 2 ký tự.',
+      INVALID_TIME_RANGE: 'Thời gian kết thúc phải sau thời gian bắt đầu.',
+      SESSION_CHANGED: 'Trạng thái ca thi vừa thay đổi. Hãy làm mới dữ liệu.',
+      FORBIDDEN: 'Tài khoản không có quyền thực hiện thao tác này.',
     };
     throw new Error(errors[body.error] ?? body.error ?? `Yêu cầu thất bại (HTTP ${response.status}).`);
   }
@@ -62,6 +71,7 @@ export default function AdminDashboard() {
   const [user, setUser] = useState<User | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [proctors, setProctors] = useState<Proctor[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [sessionView, setSessionView] = useState<'cards' | 'table'>('cards');
   const [loading, setLoading] = useState(true);
@@ -71,25 +81,37 @@ export default function AdminDashboard() {
 
   const load = useCallback(async () => {
     try {
-      const [{ user: current }, { sessions: items }] = await Promise.all([
-        request<{ user: User }>('/api/v1/auth/me'),
-        request<{ sessions: Session[] }>('/api/v1/exam-sessions'),
-      ]);
+      const { user: current } = await request<{ user: User | { role: 'STUDENT' } }>('/api/v1/auth/me');
+      if (current.role === 'STUDENT') {
+        setUser(null);
+        setError('Web quản lý dành cho tài khoản hội đồng và giám thị.');
+        return;
+      }
       setUser(current);
-      setSessions(items);
-      if (!selectedId && items.length) setSelectedId(items[0].id);
       setError('');
-      if (current.role === 'COUNCIL') {
-        const { users } = await request<{ users: Proctor[] }>('/api/v1/users');
-        setProctors(users);
+      const [sessionResult, proctorResult, studentResult] = await Promise.allSettled([
+        request<{ sessions: Session[] }>('/api/v1/exam-sessions'),
+        current.role === 'COUNCIL' ? request<{ users: Proctor[] }>('/api/v1/users') : Promise.resolve({ users: [] }),
+        current.role === 'COUNCIL' ? request<{ students: Student[] }>('/api/v1/students') : Promise.resolve({ students: [] }),
+      ]);
+      if (sessionResult.status === 'fulfilled') setSessions(sessionResult.value.sessions);
+      if (proctorResult.status === 'fulfilled') setProctors(proctorResult.value.users);
+      if (studentResult.status === 'fulfilled') setStudents(studentResult.value.students);
+      for (const result of [sessionResult, proctorResult, studentResult]) {
+        if (result.status === 'rejected') throw result.reason;
       }
     } catch (cause) {
       if (!(cause instanceof Error && cause.message === 'Phiên đăng nhập đã hết hạn.')) setError(cause instanceof Error ? cause.message : 'Không tải được dữ liệu.');
     } finally { setLoading(false); }
-  }, [selectedId]);
+  }, []);
 
   useEffect(() => { void load(); }, [load]);
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
+  const studentById = new Map(students.map((student) => [student.id, student]));
+  const assignedStudents = new Set(selected?.candidates.map((candidate) => candidate.studentId));
+  const availableStudents = students.filter((student) => student.isActive && student.username && !assignedStudents.has(student.id));
+  const canEditRoster = user?.role === 'COUNCIL' && (selected?.status === 'DRAFT' || selected?.status === 'SCHEDULED');
+  const canLinkExisting = canEditRoster || (user?.role === 'COUNCIL' && selected?.status === 'IN_PROGRESS');
 
   async function perform(action: () => Promise<unknown>, message: string): Promise<boolean> {
     setBusy(true); setError(''); setNotice('');
@@ -124,14 +146,50 @@ export default function AdminDashboard() {
     if (created) form.reset();
   }
 
+  function saveStudent(id: string | null, changes: StudentChanges) {
+    return perform(
+      () => request(id ? `/api/v1/students/${id}` : '/api/v1/students', {
+        method: id ? 'PATCH' : 'POST',
+        body: JSON.stringify(changes),
+      }),
+      id ? 'Đã lưu tài khoản sinh viên.' : 'Đã tạo tài khoản sinh viên.',
+    );
+  }
+
+  function setStudentActive(student: Student, isActive: boolean) {
+    return perform(
+      () => request(`/api/v1/students/${student.id}`, isActive
+        ? { method: 'PATCH', body: JSON.stringify({ isActive }) }
+        : { method: 'DELETE' }),
+      isActive ? 'Đã kích hoạt lại tài khoản sinh viên.' : 'Đã vô hiệu hóa tài khoản sinh viên.',
+    );
+  }
+
   async function addCandidate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selected) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates`, { method: 'POST', body: JSON.stringify({
-      candidateRef: data.get('candidateRef'), fullName: data.get('fullName'),
+    const candidateRef = String(data.get('candidateRef')).trim();
+    const studentId = String(data.get('studentId') || '');
+    const fullName = String(data.get('fullName')).trim();
+    if (!studentId && !fullName) {
+      setNotice('');
+      setError('Chọn tài khoản trường hoặc nhập họ và tên thí sinh.');
+      return;
+    }
+    const added = await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates`, { method: 'POST', body: JSON.stringify({
+      candidateRef, studentId: studentId || undefined, fullName: fullName || undefined,
     }) }), 'Đã thêm thí sinh.');
-    form.reset();
+    if (added) form.reset();
+  }
+
+  async function linkCandidate(event: FormEvent<HTMLFormElement>, candidateId: string) {
+    event.preventDefault();
+    if (!selected) return;
+    const data = new FormData(event.currentTarget);
+    await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}/student`, {
+      method: 'PUT', body: JSON.stringify({ studentId: data.get('studentId') }),
+    }), 'Đã gắn tài khoản trường.');
   }
 
   async function assignProctor(event: FormEvent<HTMLFormElement>) {
@@ -179,6 +237,7 @@ export default function AdminDashboard() {
     sessions: { label: 'Ca thi', description: 'Theo dõi lịch, roster và tiến độ từng ca.' },
     'create-session': { label: 'Tạo ca thi', description: 'Lập ca thi mới và chuẩn bị thông tin ban đầu.' },
     proctors: { label: 'Giám thị', description: 'Cấp tài khoản và xem danh sách giám thị.' },
+    students: { label: 'Sinh viên', description: 'Quản lý tài khoản sinh viên.' },
   };
   const navSections: WorkspaceSidebarSection[] = [
     { label: 'ĐIỀU HÀNH', items: [
@@ -190,6 +249,7 @@ export default function AdminDashboard() {
     navSections.push({ label: 'QUẢN TRỊ', items: [
       { id: 'create-session', label: 'Tạo ca thi', icon: LuCalendarCheck2 },
       { id: 'proctors', label: 'Giám thị', icon: LuUserRoundPlus },
+      { id: 'students', label: 'Sinh viên', icon: LuUsers },
     ] });
   }
   const scheduledSessions = sessions
@@ -199,7 +259,7 @@ export default function AdminDashboard() {
   const inProgressCount = sessions.filter((item) => item.status === 'IN_PROGRESS').length;
   const candidateCount = sessions.reduce((count, item) => count + item.candidates.length, 0);
   const activeTabMeta = tabMeta[activeTab];
-  const activeGroup = activeTab === 'create-session' || activeTab === 'proctors' ? 'Quản trị' : 'Điều hành';
+  const activeGroup = activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : 'Quản trị';
 
   return (
     <main className="app-shell">
@@ -278,7 +338,7 @@ export default function AdminDashboard() {
                   <div className="detail-facts"><div><small>THỜI GIAN</small><strong>{dateLabel(selected.startsAt)}</strong><span>đến {new Date(selected.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span></div><div><small>MÃ ĐỀ</small><strong><LuHash aria-hidden="true" />{selected.examCode || 'Chưa có mã đề'}</strong></div></div>
                   {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <form key={selected.id} className="form-grid edit-form" onSubmit={(event) => void updateSession(event)}>
                     <label>Mã ca<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
-                    <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>Mã đề<input name="examCode" defaultValue={selected.examCode ?? ''} placeholder="VD: SPEAKING-A" /></label>
+                    <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>Mã đề<input name="examCode" required defaultValue={selected.examCode ?? ''} placeholder="VD: SPEAKING-A" /></label>
                     <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.startsAt))} /></label><label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.endsAt))} /></label>
                     <div className="form-end"><button className="button secondary" disabled={busy}>Lưu thay đổi</button></div>
                   </form> : null}
@@ -289,12 +349,46 @@ export default function AdminDashboard() {
                   {selected.status === 'SCHEDULED' ? <div className="detail-actions"><button className="button primary" disabled={busy} onClick={() => void updateStatus('IN_PROGRESS')}><LuPlay aria-hidden="true" />Bắt đầu ca</button></div> : null}
                   {selected.status === 'IN_PROGRESS' ? <div className="detail-actions"><button className="button primary" disabled={busy} onClick={() => void updateStatus('COMPLETED')}><LuCheck aria-hidden="true" />Kết thúc ca</button></div> : null}
                   <div className="roster-head"><div><h3>Thí sinh</h3><span>{selected.candidates.length} người trong danh sách</span></div></div>
-                  {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <form className="inline-form candidate-form" onSubmit={(event) => void addCandidate(event)}><input name="candidateRef" required placeholder="Mã thí sinh" aria-label="Mã thí sinh" /><input name="fullName" required minLength={2} placeholder="Họ và tên" aria-label="Họ và tên thí sinh" /><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Thêm</button></form> : null}
+                  {canEditRoster ? (
+                    <form key={selected.id} className="form-grid roster-form" onSubmit={(event) => void addCandidate(event)}>
+                      <label>Mã thí sinh<input name="candidateRef" required maxLength={100} /></label>
+                      <label>Tài khoản trường<select name="studentId" defaultValue="">
+                        <option value="">Chọn sinh viên</option>
+                        {availableStudents.map((student) => <option key={student.id} value={student.id}>{student.username} · {student.fullName}</option>)}
+                      </select></label>
+                      <label>Họ và tên khi chưa có tài khoản<input name="fullName" minLength={2} maxLength={200} /></label>
+                      <div className="form-end"><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Thêm thí sinh</button></div>
+                    </form>
+                  ) : null}
                   <div className="roster">
-                    {selected.candidates.length ? selected.candidates.map((candidate, index) => <div className="candidate-row" key={candidate.id}>
-                      <div className="candidate-index">{String(index + 1).padStart(2, '0')}</div><div className="candidate-name"><strong>{candidate.fullName}</strong><small>{candidate.candidateRef}</small></div>
-                      {selected.status !== 'COMPLETED' && selected.status !== 'CANCELLED' ? <select aria-label={`Điểm danh ${candidate.fullName}`} value={candidate.attendanceStatus ?? ''} onChange={(event) => { if (event.target.value) void attendance(candidate.id, event.target.value); }}><option value="">Chưa điểm danh</option><option value="PRESENT">Có mặt</option><option value="ABSENT">Vắng</option></select> : <span className="attendance-readonly">{candidate.attendanceStatus === 'PRESENT' ? 'Có mặt' : candidate.attendanceStatus === 'ABSENT' ? 'Vắng' : 'Chưa điểm danh'}</span>}
-                    </div>) : <p className="roster-empty">Chưa thêm thí sinh vào ca này.</p>}
+                    {selected.candidates.length ? selected.candidates.map((candidate, index) => {
+                      const linkedStudent = candidate.studentId ? studentById.get(candidate.studentId) : undefined;
+                      return (
+                        <div className="roster-entry" key={candidate.id}>
+                          <div className="candidate-row">
+                            <div className="candidate-index">{String(index + 1).padStart(2, '0')}</div>
+                            <div className="candidate-name">
+                              <strong>{candidate.fullName}</strong>
+                              <small>{candidate.candidateRef}{candidate.studentId ? ` · ${linkedStudent?.username ?? 'Đã gắn tài khoản'}` : ' · Chưa gắn tài khoản'}</small>
+                            </div>
+                            {selected.status !== 'COMPLETED' && selected.status !== 'CANCELLED' ? (
+                              <select aria-label={`Điểm danh ${candidate.fullName}`} disabled={busy} value={candidate.attendanceStatus === 'PENDING' ? '' : candidate.attendanceStatus ?? ''} onChange={(event) => void attendance(candidate.id, event.target.value)}>
+                                <option value="" disabled>Chưa điểm danh</option><option value="PRESENT">Có mặt</option><option value="ABSENT">Vắng</option>
+                              </select>
+                            ) : <span className="attendance-readonly">{candidate.attendanceStatus === 'PRESENT' ? 'Có mặt' : candidate.attendanceStatus === 'ABSENT' ? 'Vắng' : 'Chưa điểm danh'}</span>}
+                          </div>
+                          {canLinkExisting && (!candidate.studentId || canEditRoster) && availableStudents.length ? (
+                            <form className="inline-form roster-link" onSubmit={(event) => void linkCandidate(event, candidate.id)}>
+                              <select name="studentId" aria-label={`Tài khoản trường cho ${candidate.fullName}`} required defaultValue="">
+                                <option value="" disabled>{candidate.studentId ? 'Chọn tài khoản thay thế' : 'Chọn tài khoản trường'}</option>
+                                {availableStudents.map((student) => <option key={student.id} value={student.id}>{student.username} · {student.fullName}</option>)}
+                              </select>
+                              <button className="button secondary compact" disabled={busy}>{candidate.studentId ? 'Đổi tài khoản' : 'Gắn tài khoản'}</button>
+                            </form>
+                          ) : null}
+                        </div>
+                      );
+                    }) : <p className="roster-empty">Chưa thêm thí sinh vào ca này.</p>}
                   </div>
                   <div className="assigned"><div className="roster-head"><div><h3>Giám thị</h3><span>Được phân công vào ca</span></div></div>
                     {selected.proctors.length ? <div className="proctor-list">{selected.proctors.map((proctor) => <div className="proctor-chip" key={proctor.id}><span className="avatar small">{proctor.fullName.slice(0, 1)}</span><span><strong>{proctor.fullName}</strong><small>{proctor.email}</small></span>{user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <button className="remove-assignment" type="button" aria-label={`Bỏ phân công ${proctor.fullName}`} onClick={() => void removeProctor(proctor.id)}><LuX aria-hidden="true" /></button> : null}</div>)}</div> : <p className="roster-empty">Chưa phân công giám thị.</p>}
@@ -321,6 +415,10 @@ export default function AdminDashboard() {
                 </form>
               </section>
             </>
+          ) : null}
+
+          {activeTab === 'students' && user.role === 'COUNCIL' ? (
+            <StudentDirectory students={students} busy={busy} onSave={saveStudent} onSetActive={setStudentActive} />
           ) : null}
 
           {activeTab === 'proctors' && user.role === 'COUNCIL' ? (

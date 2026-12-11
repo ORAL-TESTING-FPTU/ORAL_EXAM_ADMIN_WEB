@@ -1,0 +1,109 @@
+import { useState, type FormEvent } from 'react';
+import { LuPlus, LuUserRoundPlus, LuUsers } from 'react-icons/lu';
+
+export type Student = {
+  id: string;
+  username: string | null;
+  email: string | null;
+  fullName: string;
+  isActive: boolean;
+};
+
+export type StudentChanges = {
+  username?: string;
+  email?: string | null;
+  fullName?: string;
+  password?: string;
+};
+
+type Props = {
+  students: Student[];
+  busy: boolean;
+  onSave: (id: string | null, changes: StudentChanges) => Promise<boolean>;
+  onSetActive: (student: Student, isActive: boolean) => Promise<boolean>;
+};
+
+export default function StudentDirectory({ students, busy, onSave, onSetActive }: Props) {
+  const [editedId, setEditedId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const editedStudent = students.find((student) => student.id === editedId);
+  const term = query.trim().toLocaleLowerCase('vi');
+  const matched = students.filter((student) =>
+    [student.fullName, student.username, student.email].some((value) => value?.toLocaleLowerCase('vi').includes(term)),
+  );
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const username = String(data.get('username')).trim().toLowerCase();
+    const fullName = String(data.get('fullName')).trim();
+    const email = String(data.get('email')).trim().toLowerCase() || null;
+    const password = String(data.get('password'));
+    const changes: StudentChanges = {};
+
+    if (username !== editedStudent?.username) changes.username = username;
+    if (fullName !== editedStudent?.fullName) changes.fullName = fullName;
+    if (email !== (editedStudent?.email ?? null)) changes.email = email;
+    if (password) changes.password = password;
+
+    if (!Object.keys(changes).length || await onSave(editedStudent?.id ?? null, changes)) {
+      form.reset();
+      setEditedId(null);
+    }
+  }
+
+  return (
+    <>
+      <section className="page-heading">
+        <div><h1>Sinh viên</h1><p className="muted">Quản lý tài khoản trường dùng để đăng nhập vào thi.</p></div>
+        <div className="heading-count"><strong>{students.length}</strong><span>sinh viên</span></div>
+      </section>
+      <section className="panel create-panel">
+        <div className="panel-title">
+          <div className="section-icon blue"><LuUserRoundPlus aria-hidden="true" /></div>
+          <div><h2>{editedStudent ? 'Sửa tài khoản sinh viên' : 'Cấp tài khoản sinh viên'}</h2></div>
+        </div>
+        <form key={editedStudent?.id ?? 'new'} className="form-grid user-form" onSubmit={(event) => void save(event)}>
+          <label>Tài khoản trường<input name="username" required maxLength={100} pattern="[^\s]+" defaultValue={editedStudent?.username ?? ''} placeholder="VD: sv240123" autoComplete="off" /></label>
+          <label>Họ và tên<input name="fullName" required minLength={2} maxLength={160} defaultValue={editedStudent?.fullName ?? ''} /></label>
+          <label>Email liên hệ (tùy chọn)<input name="email" type="email" maxLength={254} defaultValue={editedStudent?.email ?? ''} /></label>
+          <label>{editedStudent ? 'Mật khẩu mới (tùy chọn)' : 'Mật khẩu'}<input name="password" type="password" required={!editedStudent} minLength={12} maxLength={256} autoComplete="new-password" placeholder={editedStudent ? 'Để trống để giữ mật khẩu hiện tại' : 'Ít nhất 12 ký tự'} /></label>
+          <div className="form-end student-actions">
+            {editedStudent ? <button className="button secondary" type="button" disabled={busy} onClick={() => setEditedId(null)}>Hủy sửa</button> : null}
+            <button className="button primary" disabled={busy}>
+              {editedStudent ? 'Lưu tài khoản' : <><LuPlus aria-hidden="true" />Tạo tài khoản sinh viên</>}
+            </button>
+          </div>
+        </form>
+      </section>
+      <section className="panel directory-panel">
+        <div className="section-heading directory-heading">
+          <h2>Danh sách sinh viên</h2>
+          <input type="search" aria-label="Tìm sinh viên" placeholder="Tìm tên hoặc tài khoản" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        {matched.length ? (
+          <ul className="directory-list student-list">
+            {matched.map((student) => (
+              <li className="student-row" key={student.id}>
+                <div className="directory-person">
+                  <strong>{student.fullName}</strong>
+                  <small>{student.username ?? 'Chưa có tài khoản trường'}{student.email ? ` · ${student.email}` : ''}</small>
+                </div>
+                <span className={`badge ${student.isActive ? 'scheduled' : 'cancelled'}`}>{student.isActive ? 'Hoạt động' : 'Đã vô hiệu hóa'}</span>
+                <div className="student-actions">
+                  <button className="button secondary compact" type="button" aria-label={`Sửa tài khoản ${student.fullName}`} disabled={busy} onClick={() => setEditedId(student.id)}>Sửa</button>
+                  <button className={`button compact ${student.isActive ? 'danger-quiet' : 'secondary'}`} type="button" disabled={busy} onClick={() => void onSetActive(student, !student.isActive)}>
+                    {student.isActive ? 'Vô hiệu hóa' : 'Kích hoạt lại'}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="empty-state directory-empty"><LuUsers aria-hidden="true" /><strong>{students.length ? 'Không tìm thấy sinh viên' : 'Chưa có tài khoản sinh viên'}</strong></div>
+        )}
+      </section>
+    </>
+  );
+}

@@ -1,5 +1,7 @@
 # Oral Exam Admin Web — local prototype
 
-Next.js 16 App Router + TypeScript prototype for the C4 Web quản trị container. It displays submissions, recording verification progress and receipts. Next.js is the requested framework; C4 itself specifies an in-browser SPA but does not choose a framework. C4 says this container still needs an ADR, so this prototype intentionally has no roles, exam configuration or grading workflow yet.
+Next.js App Router workspace for council and proctor accounts. Council members manage student accounts, exam sessions, and proctor assignments. Assigned proctors can open and complete their sessions and record attendance.
 
 Run `npm install`, then `npm run dev`; open `http://localhost:3000`. Backend gateway defaults to `http://localhost:8080`; override with `NEXT_PUBLIC_API_BASE`.
+
+Sign in with the council email and password configured in the backend. Choose **Sinh viên** to create a school-issued username and password. In **Ca thi**, select the corresponding account when adding a candidate, or link the account to a candidate already on the roster. Linking the student account lets that student see the scheduled session and enter it once the session opens.
