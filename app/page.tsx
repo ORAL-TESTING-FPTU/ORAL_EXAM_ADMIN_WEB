@@ -42,7 +42,10 @@ import RecordingOperations from '@/components/RecordingOperations';
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type User = { id: string; email: string; fullName: string; role: 'COUNCIL' | 'PROCTOR' };
 type ExamSourcePreview = { formSourceId: string; courseCode: string; formNo: string; title: string; totalMinutes: number; totalPoints: number; partCount: number; sectionCount: number; itemCount: number; revisionNo: number };
-type Candidate = { id: string; candidateRef: string; fullName: string; studentId: string | null };
+type Candidate = {
+  id: string; candidateRef: string; fullName: string; studentId: string | null;
+  attendanceStatus?: 'PENDING' | 'PRESENT' | 'ABSENT'; attendanceUpdatedAt?: string | null;
+};
 type CandidateProgress = Candidate & {
   submissionStatus: string | null;
   examStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'LOCKED';
@@ -68,12 +71,12 @@ const activityActionLabels: Record<string, string> = {
   EXAM_PACKAGE_LOADED: 'Tải đề thi', EXAM_OPENED: 'Mở bài thi', MIC_CHECK_PASSED: 'Kiểm tra micro',
   SECTION_STARTED: 'Bắt đầu phần thi', QUESTION_STARTED: 'Mở câu hỏi', ANSWER_STARTED: 'Bắt đầu trả lời',
   RECORDING_STARTED: 'Bắt đầu ghi âm', RECORDING_SAVED_LOCAL: 'Lưu bản ghi trên máy',
-  RECORDING_FAILED: 'Ghi âm thất bại', CLOCK_CHANGE_DETECTED: 'Phát hiện thay đổi giờ máy',
+  RECORDING_FAILED: 'Ghi âm thất bại', CLOCK_CHANGE_DETECTED: 'Thay đổi giờ máy · cần đối chiếu audio',
   EXAM_FINISHED_CLIENT: 'Kết thúc trên máy sinh viên',
 };
 
 const statusLabel: Record<string, string> = { DRAFT: 'Nháp', SCHEDULED: 'Đã lên lịch', IN_PROGRESS: 'Đang thi', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
-const dateLabel = (value: string) => new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
+const dateLabel = (value: string) => new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
 const localDateTime = (value: Date) => new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -322,6 +325,7 @@ export default function AdminDashboard() {
   const availableStudents = students.filter((student) => student.isActive && student.username && !assignedStudents.has(student.id));
   const availableProctors = proctors.filter((proctor) => !selected?.proctors.some((assigned) => assigned.id === proctor.id));
   const canEditRoster = user?.role === 'COUNCIL' && (selected?.status === 'DRAFT' || selected?.status === 'SCHEDULED');
+  const canEditAttendance = Boolean(selected && !['COMPLETED', 'CANCELLED'].includes(selected.status));
 
   async function perform(action: () => Promise<unknown>, message: string): Promise<boolean> {
     setBusy(true); setError(''); setNotice('');
@@ -484,6 +488,13 @@ export default function AdminDashboard() {
     await perform(() => request(path, { method: 'PATCH', body: JSON.stringify({ status }) }), `Đã cập nhật: ${statusLabel[status]}.`);
   }
 
+  async function updateAttendance(candidateId: string, attendanceStatus: 'PRESENT' | 'ABSENT') {
+    if (!selected) return;
+    const label = attendanceStatus === 'PRESENT' ? 'Có mặt' : 'Vắng mặt';
+    await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}/attendance`, {
+      method: 'PATCH', body: JSON.stringify({ attendanceStatus }),
+    }), `Đã ghi nhận: ${label}.`);
+  }
   async function removeCandidate(candidateId: string) {
     if (!selected) return;
     await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}`, { method: 'DELETE' }), 'Đã xóa thí sinh khỏi ca thi.');
@@ -722,11 +733,21 @@ export default function AdminDashboard() {
                       <div className="form-end"><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Thêm thí sinh</button></div>
                     </form>
                   ) : null}
-                  {selected.candidates.length ? <><div className="candidate-table-wrap"><table className="candidate-table"><thead><tr><th>STT</th><th>Sinh viên</th>{canEditRoster ? <th className="candidate-table-actions-heading">Thao tác</th> : null}</tr></thead><tbody>{visibleCandidates.map((candidate, index) => {
+                  {selected.candidates.length ? <><div className="candidate-table-wrap"><table className="candidate-table"><thead><tr><th>STT</th><th>Sinh viên</th><th>Điểm danh</th>{canEditRoster ? <th className="candidate-table-actions-heading">Thao tác</th> : null}</tr></thead><tbody>{visibleCandidates.map((candidate, index) => {
                     const linkedStudent = candidate.studentId ? studentById.get(candidate.studentId) : undefined;
                     return <tr key={candidate.id}>
                       <td className="candidate-table-index">{String((currentCandidatePage - 1) * candidatePageSize + index + 1).padStart(2, '0')}</td>
                       <td><div className="candidate-table-student"><span className="candidate-table-avatar">{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="candidate-table-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? linkedStudent?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></div></td>
+                      <td className="candidate-attendance">
+                        <span className={`attendance-status ${(candidate.attendanceStatus ?? 'PENDING').toLowerCase()}`}>
+                          {candidate.attendanceStatus === 'PRESENT' ? 'Có mặt' : candidate.attendanceStatus === 'ABSENT' ? 'Vắng mặt' : 'Chưa điểm danh'}
+                        </span>
+                        <small>{candidate.attendanceUpdatedAt ? `Cập nhật ${dateLabel(candidate.attendanceUpdatedAt)}` : 'Chưa có thời điểm cập nhật'}</small>
+                        {canEditAttendance ? <div className="attendance-actions">
+                          <button type="button" disabled={busy || candidate.attendanceStatus === 'PRESENT'} onClick={() => void updateAttendance(candidate.id, 'PRESENT')}>Có mặt</button>
+                          <button type="button" disabled={busy || candidate.attendanceStatus === 'ABSENT'} onClick={() => void updateAttendance(candidate.id, 'ABSENT')}>Vắng</button>
+                        </div> : null}
+                      </td>
                       {canEditRoster ? <td className="candidate-table-actions"><button className="candidate-remove" type="button" disabled={busy} aria-label={`Xóa ${candidate.fullName} khỏi ca thi`} title="Xóa khỏi ca thi" onClick={() => void removeCandidate(candidate.id)}><LuTrash2 aria-hidden="true" /></button></td> : null}
                     </tr>;
                   })}</tbody></table></div><div className="session-table-pagination candidate-table-pagination">
@@ -850,7 +871,7 @@ export default function AdminDashboard() {
                       <td className="session-table-name">{log.studentName || 'Tài khoản đã xóa'}</td>
                       <td>{log.studentId || '—'}</td>
                       <td>{log.sessionCode || '—'}</td>
-                      <td><span className={`activity-action ${log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{activityActionLabels[log.action] ?? log.action}</span></td>
+                      <td><span className={`activity-action ${log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{activityActionLabels[log.action] ?? log.action}</span>{log.action === 'CLOCK_CHANGE_DETECTED' ? <small className="activity-guidance">Giữ nguyên máy, không tự chỉnh giờ; đối chiếu thời điểm ghi âm với nhật ký máy chủ.</small> : null}</td>
                       <td className="activity-position">{log.partIndex ? `Phần ${log.partIndex}` : ''}{log.sectionIndex ? ` · Mục ${log.sectionIndex}` : ''}{log.questionIndex ? ` · Câu ${log.questionIndex}` : ''}{!log.partIndex && !log.sectionIndex && !log.questionIndex ? '—' : ''}</td>
                       <td><span className={`activity-source ${log.source.toLowerCase()}`}>{log.source === 'CLIENT' ? 'Máy thi' : 'Máy chủ'}</span></td>
                     </tr>)}

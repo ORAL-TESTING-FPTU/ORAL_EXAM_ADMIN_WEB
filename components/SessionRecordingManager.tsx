@@ -10,6 +10,7 @@ type Recording = {
   questionId: string;
   questionLabel: string;
   status: string;
+  late: boolean;
   contentType: string;
   byteSize: number;
   durationMs: number;
@@ -49,7 +50,7 @@ function formatDuration(milliseconds: number) {
 }
 
 function formatDate(value: string) {
-  return new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
 export default function SessionRecordingManager({ sessionId }: { sessionId: string }) {
@@ -57,6 +58,7 @@ export default function SessionRecordingManager({ sessionId }: { sessionId: stri
   const [loading, setLoading] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'late' | 'missing'>('all');
   const [error, setError] = useState('');
   const [activeRecordingId, setActiveRecordingId] = useState('');
   const [loadingRecordingId, setLoadingRecordingId] = useState('');
@@ -97,9 +99,17 @@ export default function SessionRecordingManager({ sessionId }: { sessionId: stri
   const uploadedRecordings = candidates.reduce((total, candidate) => total + candidate.recordings.filter((recording) => recording.status === 'UPLOADED').length, 0);
   const visibleCandidates = useMemo(() => {
     const term = search.trim().toLocaleLowerCase('vi-VN');
-    if (!term) return candidates;
-    return candidates.filter((candidate) => `${candidate.fullName} ${candidate.candidateRef} ${candidate.studentUsername ?? ''}`.toLocaleLowerCase('vi-VN').includes(term));
-  }, [candidates, search]);
+    return candidates.flatMap((candidate) => {
+      const matchesSearch = !term || `${candidate.fullName} ${candidate.candidateRef} ${candidate.studentUsername ?? ''}`.toLocaleLowerCase('vi-VN').includes(term);
+      if (!matchesSearch) return [];
+      const recordings = statusFilter === 'late'
+        ? candidate.recordings.filter((recording) => recording.late)
+        : statusFilter === 'missing'
+          ? candidate.recordings.filter((recording) => recording.status === 'MISSING')
+          : candidate.recordings;
+      return statusFilter !== 'all' && recordings.length === 0 ? [] : [{ ...candidate, recordings }];
+    });
+  }, [candidates, search, statusFilter]);
 
   const getAudioUrl = useCallback(async (recordingId: string) => {
     const cached = audioUrlsRef.current[recordingId];
@@ -172,6 +182,11 @@ export default function SessionRecordingManager({ sessionId }: { sessionId: stri
     </div>
 
     <label className="recording-search"><LuSearch aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm sinh viên theo tên hoặc MSSV" /></label>
+    <select className="recording-status-filter" aria-label="Lọc trạng thái bản ghi" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
+      <option value="all">Tất cả bản ghi</option>
+      <option value="late">Nộp trễ</option>
+      <option value="missing">Thiếu file</option>
+    </select>
     {error ? <div className="recording-error" role="alert">{error}</div> : null}
     {loading ? <div className="recording-empty">Đang tải danh sách bản ghi…</div>
       : visibleCandidates.length ? <div className="recording-candidates">{visibleCandidates.map((candidate) => <article className="recording-candidate" key={candidate.id}>
@@ -186,7 +201,7 @@ export default function SessionRecordingManager({ sessionId }: { sessionId: stri
               <strong>{recording.questionLabel}</strong>
               <span>{formatDate(recording.recordedAt)} · {formatDuration(recording.durationMs)} · {formatSize(recording.byteSize)} · {recording.contentType}</span>
             </div>
-            <span className={`recording-status ${recording.status.toLowerCase()}`}>{statusLabels[recording.status] ?? recording.status}</span>
+            <span className={`recording-status ${recording.late ? "late" : recording.status.toLowerCase()}`}>{recording.late ? "Nộp trễ" : statusLabels[recording.status] ?? recording.status}</span>
             <div className="recording-actions">
               <button className="button secondary" type="button" disabled={!recording.playable || loadingRecordingId === recording.id} onClick={() => void listenTo(recording)}>
                 <LuHeadphones aria-hidden="true" />{loadingRecordingId === recording.id ? 'Đang tải…' : activeRecordingId === recording.id ? 'Đang nghe' : 'Nghe'}
