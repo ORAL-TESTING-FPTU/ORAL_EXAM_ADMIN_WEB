@@ -4,7 +4,7 @@ import Image from 'next/image';
 import { LuLogOut } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 
-export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'proctors' | 'students' | 'activity' | 'submissions';
+export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'proctors' | 'students' | 'activity' | 'submissions' | 'recording-ops';
 
 export type WorkspaceSidebarItem = {
   id: WorkspaceTab;

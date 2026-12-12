@@ -37,6 +37,7 @@ import StudentCombobox from '@/components/StudentCombobox';
 import DropdownSelect from '@/components/DropdownSelect';
 import SessionRecordingManager from '@/components/SessionRecordingManager';
 import SubmissionLibrary from '@/components/SubmissionLibrary';
+import RecordingOperations from '@/components/RecordingOperations';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type User = { id: string; email: string; fullName: string; role: 'COUNCIL' | 'PROCTOR' };
@@ -67,7 +68,8 @@ const activityActionLabels: Record<string, string> = {
   EXAM_PACKAGE_LOADED: 'Tải đề thi', EXAM_OPENED: 'Mở bài thi', MIC_CHECK_PASSED: 'Kiểm tra micro',
   SECTION_STARTED: 'Bắt đầu phần thi', QUESTION_STARTED: 'Mở câu hỏi', ANSWER_STARTED: 'Bắt đầu trả lời',
   RECORDING_STARTED: 'Bắt đầu ghi âm', RECORDING_SAVED_LOCAL: 'Lưu bản ghi trên máy',
-  RECORDING_FAILED: 'Ghi âm thất bại', EXAM_FINISHED_CLIENT: 'Kết thúc trên máy sinh viên',
+  RECORDING_FAILED: 'Ghi âm thất bại', CLOCK_CHANGE_DETECTED: 'Phát hiện thay đổi giờ máy',
+  EXAM_FINISHED_CLIENT: 'Kết thúc trên máy sinh viên',
 };
 
 const statusLabel: Record<string, string> = { DRAFT: 'Nháp', SCHEDULED: 'Đã lên lịch', IN_PROGRESS: 'Đang thi', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
@@ -162,7 +164,7 @@ export default function AdminDashboard() {
       setActiveTab('sessions');
       setSelectedId(sessionIdFromUrl);
       setSessionDetailOpen(true);
-    } else if (tab && ['overview', 'sessions', 'create-session', 'proctors', 'students', 'activity'].includes(tab)) {
+    } else if (tab && ['overview', 'sessions', 'create-session', 'proctors', 'students', 'activity', 'submissions', 'recording-ops'].includes(tab)) {
       setActiveTab(tab as WorkspaceTab);
     }
   }, []);
@@ -498,6 +500,7 @@ export default function AdminDashboard() {
     students: { label: 'Sinh viên', description: 'Quản lý tài khoản sinh viên.' },
     activity: { label: 'Nhật ký thi', description: 'Theo dõi các mốc thao tác trong bài thi của sinh viên.' },
     submissions: { label: 'Bài làm', description: 'Tra cứu câu trả lời và kết quả chấm của thí sinh.' },
+    'recording-ops': { label: 'Vận hành audio', description: 'Theo dõi và xử lý queue xác minh bản ghi.' },
   };
   const navSections: WorkspaceSidebarSection[] = [
     { label: 'ĐIỀU HÀNH', items: [
@@ -512,6 +515,7 @@ export default function AdminDashboard() {
       { id: 'proctors', label: 'Giám thị', icon: LuUserRoundPlus },
       { id: 'students', label: 'Sinh viên', icon: LuUsers },
       { id: 'activity', label: 'Nhật ký thi', icon: LuHistory },
+      { id: 'recording-ops', label: 'Vận hành audio', icon: LuActivity },
     ] });
   }
   const scheduledSessions = sessions
@@ -860,6 +864,8 @@ export default function AdminDashboard() {
               </section>
             </>
           ) : null}
+
+          {activeTab === 'recording-ops' && user.role === 'COUNCIL' ? <RecordingOperations /> : null}
 
           {activeTab === 'proctors' && user.role === 'COUNCIL' ? (
             <>

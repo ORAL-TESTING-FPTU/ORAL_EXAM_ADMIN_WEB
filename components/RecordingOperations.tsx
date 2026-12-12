@@ -1,0 +1,240 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { LuCheck, LuClock3, LuRefreshCw, LuRotateCcw, LuServer, LuShieldAlert, LuTriangleAlert } from 'react-icons/lu';
+
+const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
+type StatusCounts = Record<'DECLARED' | 'UPLOADED' | 'VERIFIED' | 'HASH_MISMATCH' | 'MISSING' | 'EXPIRED', number>;
+type OperationsSnapshot = {
+  sampledAt: string;
+  pipeline: {
+    statusCounts: StatusCounts;
+    verificationBacklog: number;
+    pendingCount: number;
+    undispatchedCount: number;
+    oldestPendingAgeMs: number;
+    retryCount: number;
+    errorCounts: Record<string, number>;
+    outboxUnpublishedCount: number;
+    outboxOldestAgeMs: number;
+    averageVerifyLatencyMs: number;
+    p95VerifyLatencyMs: number;
+    stuckUploadedCount: number;
+    stuckUploadedRecent: { recordingId: string; uploadedAt: string }[];
+    stuckDeclaredCount: number;
+  };
+  deadLetter: { count: number; recent: { id: string; recordingId: string | null; createdAt: string; error: string; attempts: number | null }[] };
+  alerts: { code: string; severity: 'warning' | 'critical' | string; message: string }[];
+};
+
+const dateLabel = (value: string) => new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
+const durationLabel = (value: number) => {
+  if (!Number.isFinite(value) || value <= 0) return '—';
+  if (value < 1_000) return `${Math.round(value)} ms`;
+  const seconds = Math.round(value / 1_000);
+  return seconds < 60 ? `${seconds} giây` : `${Math.floor(seconds / 60)} phút ${seconds % 60} giây`;
+};
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
+    ...init,
+    credentials: 'include',
+    cache: 'no-store',
+    headers: { ...(init?.body ? { 'content-type': 'application/json' } : {}), ...init?.headers },
+  });
+  if (response.status === 401) {
+    window.location.assign('/login');
+    throw new Error('Phiên đăng nhập đã hết hạn.');
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { error?: string };
+    throw new Error(body.error ?? `Yêu cầu thất bại (HTTP ${response.status}).`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export default function RecordingOperations() {
+  const [snapshot, setSnapshot] = useState<OperationsSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [streamStatus, setStreamStatus] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [replayTarget, setReplayTarget] = useState<string | null>(null);
+  const [replayReason, setReplayReason] = useState('');
+  const [replaying, setReplaying] = useState(false);
+  const [reconcileTarget, setReconcileTarget] = useState<string | null>(null);
+  const [reconcileReason, setReconcileReason] = useState('');
+  const [reconciling, setReconciling] = useState(false);
+
+  const refresh = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true);
+    else setLoading(true);
+    setError('');
+    try {
+      setSnapshot(await request<OperationsSnapshot>('/api/v1/recording-operations'));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không tải được tình trạng queue.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let fallbackTimer: number | undefined;
+    const stopFallback = () => {
+      if (fallbackTimer !== undefined) {
+        window.clearInterval(fallbackTimer);
+        fallbackTimer = undefined;
+      }
+    };
+    const source = new EventSource(`${API}/api/v1/recording-operations/stream`, { withCredentials: true });
+    source.onopen = () => {
+      setStreamStatus('live');
+      stopFallback();
+    };
+    source.addEventListener('snapshot', (event) => {
+      try {
+        setSnapshot(JSON.parse((event as MessageEvent<string>).data) as OperationsSnapshot);
+        setLoading(false);
+        setRefreshing(false);
+        setError('');
+        setStreamStatus('live');
+        stopFallback();
+      } catch {
+        setError('Không đọc được dữ liệu cập nhật trực tiếp từ máy chủ.');
+      }
+    });
+    source.addEventListener('stream_error', () => setStreamStatus('reconnecting'));
+    source.onerror = () => {
+      setStreamStatus('reconnecting');
+      if (fallbackTimer === undefined) fallbackTimer = window.setInterval(() => void refresh(true), 10_000);
+    };
+    return () => {
+      source.close();
+      stopFallback();
+    };
+  }, [refresh]);
+
+  const submitReplay = async (recordingId: string, deadLetterId: string) => {
+    const reason = replayReason.trim();
+    if (!reason || replaying) return;
+    setReplaying(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await request<{ replayed: boolean; duplicate: boolean; recordingId: string }>('/api/v1/recording-operations/replay', {
+        method: 'POST',
+        body: JSON.stringify({ recordingId, deadLetterId, reason }),
+      });
+      setNotice(result.duplicate
+        ? 'Yêu cầu replay này đã được ghi nhận trước đó; không tạo thêm tác vụ.'
+        : 'Đã đưa bản ghi trở lại queue xác minh. Nhật ký lỗi gốc vẫn được giữ lại.');
+      setReplayTarget(null);
+      setReplayReason('');
+      await refresh(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Replay thất bại. Kiểm tra trạng thái bản ghi rồi thử lại.');
+    } finally {
+      setReplaying(false);
+    }
+  };
+
+  const submitReconcile = async (recordingId: string) => {
+    const reason = reconcileReason.trim();
+    if (!reason || reconciling) return;
+    setReconciling(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await request<{ reconciled: boolean; duplicate: boolean; recordingId: string }>('/api/v1/recording-operations/reconcile', {
+        method: 'POST',
+        body: JSON.stringify({ recordingId, reason }),
+      });
+      setNotice(result.duplicate
+        ? 'Đối soát cho bản ghi này đã được xếp hàng trước đó; không tạo thêm tác vụ.'
+        : result.reconciled
+          ? 'Đã đưa bản ghi còn thiếu vào queue xác minh sau khi đối chiếu object.'
+          : 'Bản ghi đã được xử lý hoặc không còn đủ điều kiện; không tạo tác vụ mới.');
+      setReconcileTarget(null);
+      setReconcileReason('');
+      await refresh(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Đối soát thất bại. Kiểm tra trạng thái bản ghi rồi thử lại.');
+    } finally {
+      setReconciling(false);
+    }
+  };
+
+  const pipeline = snapshot?.pipeline;
+  const metrics = pipeline ? [
+    { label: 'Tổng backlog xác minh', value: pipeline.verificationBacklog, note: `${pipeline.pendingCount} đang giữ · ${pipeline.undispatchedCount} chưa nhận`, icon: LuServer },
+    { label: 'Pending lâu nhất', value: durationLabel(pipeline.oldestPendingAgeMs), note: `${pipeline.pendingCount} tác vụ đang được worker giữ`, icon: LuClock3 },
+    { label: 'Tổng lượt retry', value: pipeline.retryCount, note: 'Các lần worker giao lại tác vụ', icon: LuRotateCcw },
+    { label: 'Dead-letter', value: snapshot.deadLetter.count, note: `${pipeline.stuckUploadedCount} bản ghi UPLOADED quá hạn`, icon: LuTriangleAlert },
+    { label: 'Outbox chưa phát', value: pipeline.outboxUnpublishedCount, note: `Cũ nhất ${durationLabel(pipeline.outboxOldestAgeMs)}`, icon: LuRotateCcw },
+  ] : [];
+
+  return <>
+    <section className="page-heading recording-ops-heading">
+      <div><p className="eyebrow">VẬN HÀNH HỆ THỐNG</p><h1>Queue xác minh audio</h1><p className="muted">Theo dõi upload, xác minh, retry và xử lý bản ghi bị mắc kẹt.</p></div>
+      <div className="recording-ops-sampled"><span className={`ops-live-dot ${streamStatus === 'live' ? 'connected' : 'disconnected'}`} />{streamStatus === 'live' ? `Trực tiếp · ${snapshot ? dateLabel(snapshot.sampledAt) : 'đang nhận dữ liệu'}` : streamStatus === 'connecting' ? 'Đang kết nối luồng…' : 'Đang kết nối lại · cập nhật dự phòng'}<button className="button secondary compact" type="button" disabled={refreshing || loading} onClick={() => void refresh(true)}><LuRefreshCw aria-hidden="true" className={refreshing ? 'ops-spin' : ''} />Làm mới</button></div>
+    </section>
+
+    {error ? <div className="flash error" role="alert">{error}</div> : null}
+    {notice ? <div className="flash success" role="status"><LuCheck aria-hidden="true" />{notice}</div> : null}
+
+    {snapshot?.alerts.length ? <section className={`recording-ops-alerts ${snapshot.alerts.some((alert) => alert.severity === 'critical') ? 'has-critical' : ''}`} aria-label="Cảnh báo vận hành">
+      <div className="recording-ops-alert-heading"><LuShieldAlert aria-hidden="true" /><strong>Cảnh báo vận hành</strong><span>{snapshot.alerts.length}</span></div>
+      <div className="recording-ops-alert-list">{snapshot.alerts.map((alert) => <article className={`recording-ops-alert ${alert.severity === 'critical' ? 'critical' : 'warning'}`} key={alert.code}>
+        <span className="recording-ops-alert-level">{alert.severity === 'critical' ? 'Cần xử lý' : 'Theo dõi'}</span><span className="recording-ops-alert-message">{alert.message}</span><code>{alert.code}</code>
+      </article>)}</div>
+    </section> : null}
+
+    <section className="recording-ops-metrics" aria-label="Chỉ số queue">
+      {metrics.map(({ label, value, note, icon: Icon }) => <article className="panel recording-ops-metric" key={label}>
+        <span className="recording-ops-metric-icon"><Icon aria-hidden="true" /></span><div><span>{label}</span><strong>{loading ? '…' : value.toLocaleString('vi-VN')}</strong><small>{note}</small></div>
+      </article>)}
+    </section>
+
+    <section className="recording-ops-error-breakdown" aria-label="Phân loại lỗi queue">
+      <strong>Lỗi theo loại</strong>
+      {pipeline && Object.keys(pipeline.errorCounts).length ? <div>{Object.entries(pipeline.errorCounts).sort((a, b) => b[1] - a[1]).map(([type, count]) => <span key={type}><code>{type}</code><b>{count.toLocaleString('vi-VN')}</b></span>)}</div> : <small>Chưa ghi nhận lỗi theo loại.</small>}
+    </section>
+
+    <section className="panel recording-ops-panel">
+      <div className="recording-ops-panel-heading"><div><h2>Trạng thái bản ghi</h2><p className="muted">Thời gian xác minh tính từ lúc upload thành công.</p></div><div className="recording-ops-latency"><span>Trung bình <strong>{durationLabel(pipeline?.averageVerifyLatencyMs ?? 0)}</strong></span><span>P95 <strong>{durationLabel(pipeline?.p95VerifyLatencyMs ?? 0)}</strong></span></div></div>
+      <div className="recording-ops-statuses">
+        {([['DECLARED', 'Đã khai báo'], ['UPLOADED', 'Đã upload'], ['VERIFIED', 'Đã xác minh'], ['HASH_MISMATCH', 'Sai checksum'], ['MISSING', 'Thiếu file'], ['EXPIRED', 'Hết hạn']] as const).map(([key, label]) => <div className={`recording-ops-status status-${key.toLowerCase()}`} key={key}><span>{label}</span><strong>{loading ? '…' : (pipeline?.statusCounts[key] ?? 0).toLocaleString('vi-VN')}</strong></div>)}
+      </div>
+      {pipeline ? <p className="recording-ops-subnote">Bản khai báo chờ upload: <strong>{pipeline.stuckDeclaredCount}</strong> · Bản đã upload chờ xử lý quá ngưỡng: <strong>{pipeline.stuckUploadedCount}</strong></p> : null}
+    </section>
+
+    <section className="panel recording-ops-panel">
+      <div className="recording-ops-panel-heading"><div><h2>Bản đã upload đang bị treo</h2><p className="muted">Đối soát chỉ áp dụng cho bản ghi quá 5 phút; Backend kiểm tra object tồn tại trước khi đưa lại vào queue. Danh sách hiển thị tối đa 20 bản cũ nhất.</p></div><span className="directory-count">{pipeline?.stuckUploadedCount ?? 0} mục</span></div>
+      {loading && !snapshot ? <div className="recording-ops-empty">Đang tải danh sách…</div> : pipeline?.stuckUploadedRecent.length ? <div className="recording-ops-table-wrap"><table className="recording-ops-table"><thead><tr><th>Recording ID</th><th>Upload thành công</th><th>Thao tác</th></tr></thead><tbody>
+        {pipeline.stuckUploadedRecent.map((item) => <tr key={item.recordingId}>
+          <td><code>{item.recordingId}</code></td><td>{dateLabel(item.uploadedAt)}</td>
+          <td>{reconcileTarget === item.recordingId ? <form className="recording-ops-replay-form" onSubmit={(event) => { event.preventDefault(); void submitReconcile(item.recordingId); }}>
+            <label>Lý do đối soát<textarea value={reconcileReason} onChange={(event) => setReconcileReason(event.target.value)} required minLength={8} maxLength={500} rows={2} placeholder="Mô tả đã kiểm tra gì trước khi đối soát" /></label>
+            <div><button className="button primary compact" type="submit" disabled={reconciling || reconcileReason.trim().length < 8}>{reconciling ? 'Đang đối soát…' : 'Xác nhận đối soát'}</button><button className="button secondary compact" type="button" disabled={reconciling} onClick={() => { setReconcileTarget(null); setReconcileReason(''); }}>Hủy</button></div>
+          </form> : <button className="button secondary compact" type="button" onClick={() => { setReconcileTarget(item.recordingId); setReconcileReason(''); setNotice(''); }}>Đối soát object và queue</button>}</td>
+        </tr>)}
+      </tbody></table></div> : <div className="recording-ops-empty"><LuCheck aria-hidden="true" /><strong>Không có bản upload bị treo</strong><span>Không cần đối soát thủ công lúc này.</span></div>}
+    </section>
+
+    <section className="panel recording-ops-panel">
+      <div className="recording-ops-panel-heading"><div><h2>Dead-letter cần rà soát</h2><p className="muted">Lỗi gốc được giữ lại để truy vết. Chỉ replay khi đã xử lý nguyên nhân và có lý do.</p></div><span className="directory-count">{snapshot?.deadLetter.count ?? 0} mục</span></div>
+      {loading && !snapshot ? <div className="recording-ops-empty">Đang tải hàng đợi…</div> : snapshot?.deadLetter.recent.length ? <div className="recording-ops-table-wrap"><table className="recording-ops-table"><thead><tr><th>Thời điểm</th><th>Recording ID</th><th>Số lần thử</th><th>Lỗi gần nhất</th><th>Thao tác</th></tr></thead><tbody>
+        {snapshot.deadLetter.recent.map((item) => <tr key={item.id}>
+          <td>{dateLabel(item.createdAt)}</td><td><code>{item.recordingId || '—'}</code></td><td>{item.attempts || '—'}</td><td className="recording-ops-error-cell">{item.error || 'Không có nội dung lỗi'}</td>
+          <td>{!item.recordingId ? <span>Không đủ ID để replay</span> : replayTarget === item.id ? <form className="recording-ops-replay-form" onSubmit={(event) => { event.preventDefault(); void submitReplay(item.recordingId!, item.id); }}>
+            <label>Lý do replay<textarea value={replayReason} onChange={(event) => setReplayReason(event.target.value)} required minLength={8} maxLength={240} rows={2} placeholder="Ví dụ: đã khôi phục kết nối MinIO và xác nhận object còn tồn tại" /></label>
+            <div><button className="button primary compact" type="submit" disabled={replaying || replayReason.trim().length < 8}>{replaying ? 'Đang gửi…' : 'Xác nhận replay'}</button><button className="button secondary compact" type="button" disabled={replaying} onClick={() => { setReplayTarget(null); setReplayReason(''); }}>Hủy</button></div>
+          </form> : <button className="button secondary compact" type="button" onClick={() => { setReplayTarget(item.id); setReplayReason(''); setNotice(''); }}><LuRotateCcw aria-hidden="true" />Replay có kiểm soát</button>}</td>
+        </tr>)}
+      </tbody></table></div> : <div className="recording-ops-empty"><LuCheck aria-hidden="true" /><strong>Không có bản ghi trong dead-letter</strong><span>{snapshot ? 'Các lỗi tạm thời đang được worker tự retry.' : 'Chưa tải được dữ liệu queue.'}</span></div>}
+    </section>
+  </>;
+}
