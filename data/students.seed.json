@@ -1,0 +1,72 @@
+[
+  {
+    "id": "seed-student-001",
+    "username": "sv240101",
+    "email": "nguyen.minh.anh@example.edu.vn",
+    "fullName": "Nguyễn Minh Anh",
+    "isActive": true
+  },
+  {
+    "id": "seed-student-002",
+    "username": "sv240102",
+    "email": "tran.quoc.bao@example.edu.vn",
+    "fullName": "Trần Quốc Bảo",
+    "isActive": true
+  },
+  {
+    "id": "seed-student-003",
+    "username": "sv240103",
+    "email": "le.thu.chi@example.edu.vn",
+    "fullName": "Lê Thu Chi",
+    "isActive": true
+  },
+  {
+    "id": "seed-student-004",
+    "username": "sv240104",
+    "email": "pham.gia.huy@example.edu.vn",
+    "fullName": "Phạm Gia Huy",
+    "isActive": true
+  },
+  {
+    "id": "seed-student-005",
+    "username": "sv240105",
+    "email": "vo.phuong.linh@example.edu.vn",
+    "fullName": "Võ Phương Linh",
+    "isActive": true
+  },
+  {
+    "id": "seed-student-006",
+    "username": "sv240106",
+    "email": "dang.hoang.nam@example.edu.vn",
+    "fullName": "Đặng Hoàng Nam",
+    "isActive": true
+  },
+  {
+    "id": "seed-student-007",
+    "username": "sv240107",
+    "email": "bui.ngoc.han@example.edu.vn",
+    "fullName": "Bùi Ngọc Hân",
+    "isActive": true
+  },
+  {
+    "id": "seed-student-008",
+    "username": "sv240108",
+    "email": "do.tuan.kiet@example.edu.vn",
+    "fullName": "Đỗ Tuấn Kiệt",
+    "isActive": true
+  },
+  {
+    "id": "seed-student-009",
+    "username": "sv240109",
+    "email": "hoang.khanh.vy@example.edu.vn",
+    "fullName": "Hoàng Khánh Vy",
+    "isActive": false
+  },
+  {
+    "id": "seed-student-010",
+    "username": "sv240110",
+    "email": "ngo.thanh.tung@example.edu.vn",
+    "fullName": "Ngô Thanh Tùng",
+    "isActive": true
+  }
+]
