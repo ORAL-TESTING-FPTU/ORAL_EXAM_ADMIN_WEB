@@ -20,7 +20,18 @@ type OperationsSnapshot = {
     averageVerifyLatencyMs: number;
     p95VerifyLatencyMs: number;
     stuckUploadedCount: number;
-    stuckUploadedRecent: { recordingId: string; uploadedAt: string }[];
+    stuckUploadedRecent: {
+      recordingId: string;
+      uploadedAt: string;
+      ageMs: number;
+      sessionCode: string | null;
+      sessionName: string | null;
+      examCode: string | null;
+      candidateName: string | null;
+      studentRef: string | null;
+      questionId: string;
+      questionLabel: string | null;
+    }[];
     stuckDeclaredCount: number;
   };
   deadLetter: { count: number; recent: { id: string; recordingId: string | null; createdAt: string; error: string; attempts: number | null }[] };
@@ -66,6 +77,7 @@ export default function RecordingOperations() {
   const [reconcileTarget, setReconcileTarget] = useState<string | null>(null);
   const [reconcileReason, setReconcileReason] = useState('');
   const [reconciling, setReconciling] = useState(false);
+  const [queueTab, setQueueTab] = useState<'stuck' | 'dead-letter'>('stuck');
 
   const refresh = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -198,33 +210,39 @@ export default function RecordingOperations() {
       </article>)}
     </section>
 
-    <section className="recording-ops-error-breakdown" aria-label="Phân loại lỗi queue">
-      <strong>Lỗi theo loại</strong>
-      {pipeline && Object.keys(pipeline.errorCounts).length ? <div>{Object.entries(pipeline.errorCounts).sort((a, b) => b[1] - a[1]).map(([type, count]) => <span key={type}><code>{type}</code><b>{count.toLocaleString('vi-VN')}</b></span>)}</div> : <small>Chưa ghi nhận lỗi theo loại.</small>}
-    </section>
-
     <section className="panel recording-ops-panel">
-      <div className="recording-ops-panel-heading"><div><h2>Trạng thái bản ghi</h2><p className="muted">Thời gian xác minh tính từ lúc upload thành công.</p></div><div className="recording-ops-latency"><span>Trung bình <strong>{durationLabel(pipeline?.averageVerifyLatencyMs ?? 0)}</strong></span><span>P95 <strong>{durationLabel(pipeline?.p95VerifyLatencyMs ?? 0)}</strong></span></div></div>
+      <div className="recording-ops-panel-heading"><div><h2>Trạng thái bản ghi</h2><p className="muted">Thời gian xác minh tính từ lúc upload thành công.</p></div><div className="recording-ops-latency" aria-label="Thống kê thời gian xác minh"><span title="Thời gian xác minh trung bình">TB <strong>{durationLabel(pipeline?.averageVerifyLatencyMs ?? 0)}</strong></span><span title="95% bản ghi được xác minh trong khoảng thời gian này">P95 <strong>{durationLabel(pipeline?.p95VerifyLatencyMs ?? 0)}</strong></span></div></div>
       <div className="recording-ops-statuses">
         {([['DECLARED', 'Đã khai báo'], ['UPLOADED', 'Đã upload'], ['VERIFIED', 'Đã xác minh'], ['HASH_MISMATCH', 'Sai checksum'], ['MISSING', 'Thiếu file'], ['EXPIRED', 'Hết hạn']] as const).map(([key, label]) => <div className={`recording-ops-status status-${key.toLowerCase()}`} key={key}><span>{label}</span><strong>{loading ? '…' : (pipeline?.statusCounts[key] ?? 0).toLocaleString('vi-VN')}</strong></div>)}
       </div>
       {pipeline ? <p className="recording-ops-subnote">Bản khai báo chờ upload: <strong>{pipeline.stuckDeclaredCount}</strong> · Bản đã upload chờ xử lý quá ngưỡng: <strong>{pipeline.stuckUploadedCount}</strong></p> : null}
     </section>
 
-    <section className="panel recording-ops-panel">
-      <div className="recording-ops-panel-heading"><div><h2>Bản đã upload đang bị treo</h2><p className="muted">Đối soát chỉ áp dụng cho bản ghi quá 5 phút; Backend kiểm tra object tồn tại trước khi đưa lại vào queue. Danh sách hiển thị tối đa 20 bản cũ nhất.</p></div><span className="directory-count">{pipeline?.stuckUploadedCount ?? 0} mục</span></div>
-      {loading && !snapshot ? <div className="recording-ops-empty">Đang tải danh sách…</div> : pipeline?.stuckUploadedRecent.length ? <div className="recording-ops-table-wrap"><table className="recording-ops-table"><thead><tr><th>Recording ID</th><th>Upload thành công</th><th>Thao tác</th></tr></thead><tbody>
+    <div className="recording-ops-queue-tabs" role="tablist" aria-label="Bản ghi cần xử lý">
+      <button type="button" role="tab" aria-selected={queueTab === 'stuck'} aria-controls="recording-ops-stuck-panel" className={queueTab === 'stuck' ? 'active' : ''} onClick={() => setQueueTab('stuck')}>
+        Chờ xác minh <span>{(pipeline?.stuckUploadedCount ?? 0).toLocaleString('vi-VN')}</span>
+      </button>
+      <button type="button" role="tab" aria-selected={queueTab === 'dead-letter'} aria-controls="recording-ops-dead-letter-panel" className={queueTab === 'dead-letter' ? 'active' : ''} onClick={() => setQueueTab('dead-letter')}>
+        Dead-letter <span>{(snapshot?.deadLetter.count ?? 0).toLocaleString('vi-VN')}</span>
+      </button>
+    </div>
+
+    <section id="recording-ops-stuck-panel" role="tabpanel" hidden={queueTab !== 'stuck'} className={`panel recording-ops-panel ${queueTab === 'stuck' ? 'tab-transition' : ''}`}>
+      <div className="recording-ops-panel-heading"><div><h2>Bản ghi chờ xác minh</h2><p className="muted">Đã upload thành công nhưng chưa được worker xác minh quá 5 phút. Hiển thị tối đa 20 bản ghi cũ nhất; thao tác sẽ kiểm tra file trên kho trước khi gửi lại vào hàng đợi.</p></div><span className="directory-count">{pipeline?.stuckUploadedCount ?? 0} bản ghi</span></div>
+      {loading && !snapshot ? <div className="recording-ops-empty">Đang tải danh sách…</div> : pipeline?.stuckUploadedRecent.length ? <div className="recording-ops-table-wrap"><table className="recording-ops-table"><thead><tr><th>Ca thi / thí sinh</th><th>Vị trí trong đề</th><th>Tải lên lúc</th><th>Đang chờ</th><th>Trạng thái</th><th>Mã bản ghi</th><th>Thao tác</th></tr></thead><tbody>
         {pipeline.stuckUploadedRecent.map((item) => <tr key={item.recordingId}>
-          <td><code>{item.recordingId}</code></td><td>{dateLabel(item.uploadedAt)}</td>
+          <td><div className="recording-ops-context"><strong>{item.sessionCode || 'Không rõ ca thi'}</strong><span>{item.sessionName || item.examCode || '—'}</span><b>{item.candidateName || 'Không rõ thí sinh'}</b><small>{item.studentRef || 'Chưa có MSSV'}</small></div></td>
+          <td><div className="recording-ops-context"><strong>{item.questionLabel || 'Không tìm thấy câu trong đề đã ghim'}</strong><small title={item.questionId}>Mã câu: {item.questionId}</small></div></td>
+          <td>{dateLabel(item.uploadedAt)}</td><td><strong>{durationLabel(item.ageMs)}</strong></td><td><span className="recording-ops-waiting-status">Đã upload · chờ xác minh</span></td><td><code title={item.recordingId}>{item.recordingId}</code></td>
           <td>{reconcileTarget === item.recordingId ? <form className="recording-ops-replay-form" onSubmit={(event) => { event.preventDefault(); void submitReconcile(item.recordingId); }}>
             <label>Lý do đối soát<textarea value={reconcileReason} onChange={(event) => setReconcileReason(event.target.value)} required minLength={8} maxLength={500} rows={2} placeholder="Mô tả đã kiểm tra gì trước khi đối soát" /></label>
             <div><button className="button primary compact" type="submit" disabled={reconciling || reconcileReason.trim().length < 8}>{reconciling ? 'Đang đối soát…' : 'Xác nhận đối soát'}</button><button className="button secondary compact" type="button" disabled={reconciling} onClick={() => { setReconcileTarget(null); setReconcileReason(''); }}>Hủy</button></div>
-          </form> : <button className="button secondary compact" type="button" onClick={() => { setReconcileTarget(item.recordingId); setReconcileReason(''); setNotice(''); }}>Đối soát object và queue</button>}</td>
+          </form> : <button className="button secondary compact" type="button" onClick={() => { setReconcileTarget(item.recordingId); setReconcileReason(''); setNotice(''); }}>Kiểm tra &amp; gửi lại queue</button>}</td>
         </tr>)}
       </tbody></table></div> : <div className="recording-ops-empty"><LuCheck aria-hidden="true" /><strong>Không có bản upload bị treo</strong><span>Không cần đối soát thủ công lúc này.</span></div>}
     </section>
 
-    <section className="panel recording-ops-panel">
+    <section id="recording-ops-dead-letter-panel" role="tabpanel" hidden={queueTab !== 'dead-letter'} className={`panel recording-ops-panel ${queueTab === 'dead-letter' ? 'tab-transition' : ''}`}>
       <div className="recording-ops-panel-heading"><div><h2>Dead-letter cần rà soát</h2><p className="muted">Lỗi gốc được giữ lại để truy vết. Chỉ replay khi đã xử lý nguyên nhân và có lý do.</p></div><span className="directory-count">{snapshot?.deadLetter.count ?? 0} mục</span></div>
       {loading && !snapshot ? <div className="recording-ops-empty">Đang tải hàng đợi…</div> : snapshot?.deadLetter.recent.length ? <div className="recording-ops-table-wrap"><table className="recording-ops-table"><thead><tr><th>Thời điểm</th><th>Recording ID</th><th>Số lần thử</th><th>Lỗi gần nhất</th><th>Thao tác</th></tr></thead><tbody>
         {snapshot.deadLetter.recent.map((item) => <tr key={item.id}>

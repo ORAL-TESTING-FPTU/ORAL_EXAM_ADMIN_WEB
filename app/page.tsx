@@ -565,9 +565,6 @@ export default function AdminDashboard() {
           <div><span className="crumb">{activeGroup}</span><span className="crumb-sep">/</span><strong>{activeTabMeta.label}</strong></div>
           <div className="top-actions">
             <span className="role-chip">{user.role === 'COUNCIL' ? 'HỘI ĐỒNG' : 'GIÁM THỊ'}</span>
-            <button className="button secondary compact icon-action" type="button" aria-label="Làm mới dữ liệu" title="Làm mới dữ liệu" onClick={() => void load()}>
-              <LuRefreshCw aria-hidden="true" focusable="false" /><span>Làm mới</span>
-            </button>
           </div>
         </header>
         {error || notice ? <div className="toast-stack">
@@ -583,6 +580,7 @@ export default function AdminDashboard() {
           </div> : null}
         </div> : null}
         <div className="content">
+          <div key={activeTab} className="workspace-tab-content">
           {activeTab === 'overview' ? (
             <>
               <section className="page-heading">
@@ -685,6 +683,7 @@ export default function AdminDashboard() {
                     {user.role === 'COUNCIL' ? <button id="detail-tab-recordings" className={detailTab === 'recordings' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'recordings'} aria-controls="detail-panel-recordings" onClick={() => setDetailTab('recordings')}><LuHeadphones aria-hidden="true" />Audio</button> : null}
                     <button id="detail-tab-progress" className={detailTab === 'progress' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'progress'} aria-controls="detail-panel-progress" onClick={() => setDetailTab('progress')}><LuActivity aria-hidden="true" />Theo dõi</button>
                   </div>
+                  <div key={detailTab} className="detail-tab-content">
                   {detailTab === 'config' ? <div id="detail-panel-config" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-config">
                   <div className="detail-facts"><div><small>THỜI GIAN</small><strong>{dateLabel(selected.startsAt)}</strong><span>đến {new Date(selected.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span></div><div><small>MÃ ĐỀ</small><strong><LuHash aria-hidden="true" />{selected.examCode || 'Chưa có mã đề'}</strong></div><div className="detail-facts-actions">
                     {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <>
@@ -768,6 +767,7 @@ export default function AdminDashboard() {
                       <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(progressPageSize)} onChange={(value) => { setProgressPageSize(Number(value)); setProgressPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
                     </div></div></> : progressErrorLabel ? null : <div className="progress-empty"><LuUsers aria-hidden="true" /><strong>{hasProgressSnapshot ? 'Ca thi chưa có sinh viên' : 'Đang tải trạng thái sinh viên'}</strong><span>{hasProgressSnapshot ? 'Thêm sinh viên vào ca để theo dõi tiến độ tại đây.' : 'Dữ liệu sẽ xuất hiện ngay khi tải xong.'}</span></div>}
                   </section> : null}
+                  </div>
                 </section> : null}
             </>
           ) : null}
@@ -887,6 +887,7 @@ export default function AdminDashboard() {
               </section>
             </>
           ) : null}
+          </div>
         </div>
       </section>
     </main>
