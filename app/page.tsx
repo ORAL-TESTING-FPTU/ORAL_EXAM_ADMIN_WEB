@@ -17,7 +17,9 @@ import {
   LuEye,
   LuHash,
   LuHistory,
+  LuHeadphones,
   LuListChecks,
+  LuClipboardList,
   LuLayoutDashboard,
   LuPlay,
   LuPlus,
@@ -33,6 +35,8 @@ import WorkspaceSidebar, { type WorkspaceSidebarSection, type WorkspaceTab } fro
 import StudentDirectory, { type Student, type StudentChanges } from '@/components/StudentDirectory';
 import StudentCombobox from '@/components/StudentCombobox';
 import DropdownSelect from '@/components/DropdownSelect';
+import SessionRecordingManager from '@/components/SessionRecordingManager';
+import SubmissionLibrary from '@/components/SubmissionLibrary';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type User = { id: string; email: string; fullName: string; role: 'COUNCIL' | 'PROCTOR' };
@@ -127,7 +131,7 @@ export default function AdminDashboard() {
   const [activityError, setActivityError] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [sessionDetailOpen, setSessionDetailOpen] = useState(false);
-  const [detailTab, setDetailTab] = useState<'config' | 'students' | 'proctors' | 'progress'>('config');
+  const [detailTab, setDetailTab] = useState<'config' | 'students' | 'proctors' | 'progress' | 'recordings'>('config');
   const [candidateProgress, setCandidateProgress] = useState<{ sessionId: string; candidates: CandidateProgress[]; refreshedAt: string } | null>(null);
   const [progressError, setProgressError] = useState('');
   const [progressConnection, setProgressConnection] = useState<'connecting' | 'live' | 'reconnecting' | 'disconnected'>('connecting');
@@ -231,7 +235,7 @@ export default function AdminDashboard() {
   }, [error]);
 
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
-  useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setCandidatePage(1); if (selected?.status !== 'IN_PROGRESS') setDetailTab('config'); }, [selected?.id]);
+  useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setCandidatePage(1); }, [selected?.id]);
   useEffect(() => {
     if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status !== 'IN_PROGRESS' || detailTab !== 'progress') return;
     setProgressConnection('connecting');
@@ -249,7 +253,6 @@ export default function AdminDashboard() {
     });
     stream.addEventListener('session_closed', () => {
       stream.close();
-      setDetailTab('config');
       void load();
     });
     stream.onerror = () => {
@@ -263,8 +266,28 @@ export default function AdminDashboard() {
     return () => stream.close();
   }, [activeTab, sessionDetailOpen, selected?.id, selected?.status, detailTab, progressRefreshKey, load]);
   useEffect(() => {
-    if (selected?.status !== 'IN_PROGRESS' && detailTab === 'progress') setDetailTab('config');
-  }, [selected?.status, detailTab]);
+    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status === 'IN_PROGRESS' || detailTab !== 'progress') return;
+    const controller = new AbortController();
+    setProgressConnection('connecting');
+    setProgressError('');
+    void fetch(`${API}/api/v1/exam-sessions/${selected.id}/progress`, { credentials: 'include', cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        if (response.status === 401) {
+          window.location.assign('/login');
+          throw new Error('Phiên đăng nhập đã hết hạn.');
+        }
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error ?? `Không tải được trạng thái sinh viên (HTTP ${response.status}).`);
+        setCandidateProgress({ ...result.progress, refreshedAt: new Date().toISOString() });
+        setProgressConnection('live');
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setProgressConnection('disconnected');
+        setProgressError(reason instanceof Error ? reason.message : 'Không tải được trạng thái sinh viên.');
+      });
+    return () => controller.abort();
+  }, [activeTab, sessionDetailOpen, selected?.id, selected?.status, detailTab, progressRefreshKey]);
   const sessionPageCount = Math.max(1, Math.ceil(sessions.length / sessionPageSize));
   const currentSessionPage = Math.min(sessionPage, sessionPageCount);
   const visibleSessions = sessions.slice((currentSessionPage - 1) * sessionPageSize, currentSessionPage * sessionPageSize);
@@ -284,6 +307,10 @@ export default function AdminDashboard() {
     counts[candidate.examStatus] += 1;
     return counts;
   }, { NOT_STARTED: 0, IN_PROGRESS: 0, SUBMITTED: 0, LOCKED: 0 });
+  const hasProgressSnapshot = candidateProgress?.sessionId === selected?.id;
+  const progressErrorLabel = progressError === 'SESSION_NOT_IN_PROGRESS'
+    ? 'Backend đang chạy phiên bản cũ. Khởi động lại backend để tải trạng thái của ca đã kết thúc.'
+    : progressError;
   const firstVisibleProgress = currentProgressCandidates.length ? (currentProgressPage - 1) * progressPageSize + 1 : 0;
   const lastVisibleProgress = Math.min(currentProgressPage * progressPageSize, currentProgressCandidates.length);
   useEffect(() => { if (progressPage > progressPageCount) setProgressPage(progressPageCount); }, [progressPage, progressPageCount]);
@@ -470,6 +497,7 @@ export default function AdminDashboard() {
     proctors: { label: 'Giám thị', description: 'Cấp tài khoản và xem danh sách giám thị.' },
     students: { label: 'Sinh viên', description: 'Quản lý tài khoản sinh viên.' },
     activity: { label: 'Nhật ký thi', description: 'Theo dõi các mốc thao tác trong bài thi của sinh viên.' },
+    submissions: { label: 'Bài làm', description: 'Tra cứu câu trả lời và kết quả chấm của thí sinh.' },
   };
   const navSections: WorkspaceSidebarSection[] = [
     { label: 'ĐIỀU HÀNH', items: [
@@ -478,6 +506,7 @@ export default function AdminDashboard() {
     ] },
   ];
   if (user.role === 'COUNCIL') {
+    navSections[0].items.push({ id: 'submissions', label: 'Bài làm', icon: LuClipboardList });
     navSections.push({ label: 'QUẢN TRỊ', items: [
       { id: 'create-session', label: 'Tạo ca thi', icon: LuCalendarCheck2 },
       { id: 'proctors', label: 'Giám thị', icon: LuUserRoundPlus },
@@ -649,7 +678,8 @@ export default function AdminDashboard() {
                     <button id="detail-tab-config" className={detailTab === 'config' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'config'} aria-controls="detail-panel-config" onClick={() => setDetailTab('config')}>Cấu hình ca thi</button>
                     <button id="detail-tab-students" className={detailTab === 'students' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'students'} aria-controls="detail-panel-students" onClick={() => setDetailTab('students')}>Sinh viên<span className="detail-tab-count">{selected.candidates.length}</span></button>
                     <button id="detail-tab-proctors" className={detailTab === 'proctors' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'proctors'} aria-controls="detail-panel-proctors" onClick={() => setDetailTab('proctors')}>Giám thị<span className="detail-tab-count">{selected.proctors.length}</span></button>
-                    {selected.status === 'IN_PROGRESS' ? <button id="detail-tab-progress" className={detailTab === 'progress' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'progress'} aria-controls="detail-panel-progress" onClick={() => setDetailTab('progress')}><LuActivity aria-hidden="true" />Theo dõi</button> : null}
+                    {user.role === 'COUNCIL' ? <button id="detail-tab-recordings" className={detailTab === 'recordings' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'recordings'} aria-controls="detail-panel-recordings" onClick={() => setDetailTab('recordings')}><LuHeadphones aria-hidden="true" />Audio</button> : null}
+                    <button id="detail-tab-progress" className={detailTab === 'progress' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'progress'} aria-controls="detail-panel-progress" onClick={() => setDetailTab('progress')}><LuActivity aria-hidden="true" />Theo dõi</button>
                   </div>
                   {detailTab === 'config' ? <div id="detail-panel-config" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-config">
                   <div className="detail-facts"><div><small>THỜI GIAN</small><strong>{dateLabel(selected.startsAt)}</strong><span>đến {new Date(selected.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span></div><div><small>MÃ ĐỀ</small><strong><LuHash aria-hidden="true" />{selected.examCode || 'Chưa có mã đề'}</strong></div><div className="detail-facts-actions">
@@ -709,18 +739,19 @@ export default function AdminDashboard() {
                     {selected.proctors.length ? <div className="proctor-list">{selected.proctors.map((proctor) => <div className="proctor-chip" key={proctor.id}><span className="avatar small">{proctor.fullName.slice(0, 1)}</span><span><strong>{proctor.fullName}</strong><small>{proctor.email}</small></span>{user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <button className="remove-assignment" type="button" aria-label={`Bỏ phân công ${proctor.fullName}`} onClick={() => void removeProctor(proctor.id)}><LuX aria-hidden="true" /></button> : null}</div>)}</div> : <div className="participant-empty"><LuUserCheck aria-hidden="true" /><span>Chưa phân công giám thị</span><small>Giám thị được phân công sẽ hiển thị tại đây.</small></div>}
                   </section> : null}
                   </div> : null}
-                  {detailTab === 'progress' && selected.status === 'IN_PROGRESS' ? <section id="detail-panel-progress" className="progress-monitor" role="tabpanel" aria-labelledby="detail-tab-progress">
+                  {detailTab === 'recordings' && user.role === 'COUNCIL' ? <div id="detail-panel-recordings" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-recordings"><SessionRecordingManager key={selected.id} sessionId={selected.id} /></div> : null}
+                  {detailTab === 'progress' ? <section id="detail-panel-progress" className="progress-monitor" role="tabpanel" aria-labelledby="detail-tab-progress">
                     <div className="progress-monitor-head">
-                      <div><h3>Tiến độ sinh viên</h3><p>Trạng thái bài thi được đẩy trực tiếp khi có thay đổi.</p></div>
-                      <div className="progress-monitor-tools"><span className={`progress-connection ${progressConnection}`}><i aria-hidden="true" />{progressConnection === 'live' ? `Trực tiếp · ${candidateProgress?.sessionId === selected.id ? dateLabel(candidateProgress.refreshedAt) : 'đang tải...'}` : progressConnection === 'reconnecting' ? 'Đang kết nối lại...' : progressConnection === 'disconnected' ? 'Mất kết nối' : 'Đang kết nối...'}</span><button className="button secondary" type="button" onClick={() => setProgressRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Kết nối lại</button></div>
+                      <div><h3>Tiến độ sinh viên</h3><p>{selected.status === 'IN_PROGRESS' ? 'Trạng thái bài thi được cập nhật trực tiếp khi có thay đổi.' : 'Trạng thái sinh viên được lưu từ lần cập nhật gần nhất của ca thi.'}</p></div>
+                      <div className="progress-monitor-tools"><span className={`progress-connection ${progressConnection}`}><i aria-hidden="true" />{selected.status === 'IN_PROGRESS' ? progressConnection === 'live' ? `Trực tiếp · ${candidateProgress?.sessionId === selected.id ? dateLabel(candidateProgress.refreshedAt) : 'đang tải...'}` : progressConnection === 'reconnecting' ? 'Đang kết nối lại...' : progressConnection === 'disconnected' ? 'Mất kết nối' : 'Đang kết nối...' : candidateProgress?.sessionId === selected.id ? `Dữ liệu · ${dateLabel(candidateProgress.refreshedAt)}` : 'Đang tải dữ liệu...'}</span><button className="button secondary" type="button" onClick={() => setProgressRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />{selected.status === 'IN_PROGRESS' ? 'Kết nối lại' : 'Làm mới'}</button></div>
                     </div>
-                    <div className="progress-summary" aria-label="Tổng quan tiến độ">
+                    {hasProgressSnapshot && !progressError ? <div className="progress-summary" aria-label="Tổng quan tiến độ">
                       <div className="progress-summary-item"><span className="progress-summary-dot not-started" /><span>Chưa vào thi</span><strong>{progressCounts.NOT_STARTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot in-progress" /><span>Đang làm bài</span><strong>{progressCounts.IN_PROGRESS}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot submitted" /><span>Đã nộp</span><strong>{progressCounts.SUBMITTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot locked" /><span>Đã khóa</span><strong>{progressCounts.LOCKED}</strong></div>
-                    </div>
-                    {progressError ? <div className="progress-error" role="alert">{progressError}</div> : null}
+                    </div> : null}
+                    {progressErrorLabel ? <div className="progress-error" role="alert">{progressErrorLabel}</div> : null}
                     {currentProgressCandidates.length ? <><div className="progress-table-card"><div className="progress-table-wrap"><table className="progress-table"><colgroup><col className="progress-col-index" /><col className="progress-col-name" /><col className="progress-col-student-id" /><col className="progress-col-status" /><col className="progress-col-started" /></colgroup><thead><tr><th>STT</th><th>Họ và tên</th><th>MSSV</th><th>Trạng thái bài thi</th><th>Bắt đầu</th></tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => <tr key={candidate.id}>
                       <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                       <td><div className="progress-student"><strong>{candidate.fullName}</strong></div></td>
@@ -731,7 +762,7 @@ export default function AdminDashboard() {
                       <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleProgress}–{lastVisibleProgress}</strong> trong <strong>{currentProgressCandidates.length}</strong> sinh viên</span>
                       <div className="session-pagination-controls"><button type="button" disabled={currentProgressPage <= 1} aria-label="Trang trước" onClick={() => setProgressPage(currentProgressPage - 1)}>Trước</button><span>Trang <strong>{currentProgressPage}</strong> / {progressPageCount}</span><button type="button" disabled={currentProgressPage >= progressPageCount} aria-label="Trang sau" onClick={() => setProgressPage(currentProgressPage + 1)}>Sau</button></div>
                       <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(progressPageSize)} onChange={(value) => { setProgressPageSize(Number(value)); setProgressPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
-                    </div></div></> : progressError ? null : <div className="progress-empty"><LuUsers aria-hidden="true" /><strong>{candidateProgress?.sessionId === selected.id ? 'Ca thi chưa có sinh viên' : 'Đang tải trạng thái sinh viên'}</strong><span>{candidateProgress?.sessionId === selected.id ? 'Thêm sinh viên vào ca để theo dõi tiến độ tại đây.' : 'Dữ liệu sẽ xuất hiện ngay khi tải xong.'}</span></div>}
+                    </div></div></> : progressErrorLabel ? null : <div className="progress-empty"><LuUsers aria-hidden="true" /><strong>{hasProgressSnapshot ? 'Ca thi chưa có sinh viên' : 'Đang tải trạng thái sinh viên'}</strong><span>{hasProgressSnapshot ? 'Thêm sinh viên vào ca để theo dõi tiến độ tại đây.' : 'Dữ liệu sẽ xuất hiện ngay khi tải xong.'}</span></div>}
                   </section> : null}
                 </section> : null}
             </>
@@ -788,6 +819,10 @@ export default function AdminDashboard() {
 
           {activeTab === 'students' && user.role === 'COUNCIL' ? (
             <StudentDirectory students={students} busy={busy} onSave={saveStudent} onSetActive={setStudentActive} />
+          ) : null}
+
+          {activeTab === 'submissions' && user.role === 'COUNCIL' ? (
+            <SubmissionLibrary sessions={sessions.map(({ id, code, name }) => ({ id, code, name }))} />
           ) : null}
 
           {activeTab === 'activity' && user.role === 'COUNCIL' ? (
