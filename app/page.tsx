@@ -80,10 +80,16 @@ const dateLabel = (value: string) => new Date(value).toLocaleString('vi-VN', { d
 const localDateTime = (value: Date) => new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API}${path}`, {
-    ...init, credentials: 'include', cache: 'no-store',
-    headers: { ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API}${path}`, {
+      ...init, credentials: 'include', cache: 'no-store',
+      headers: { ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers },
+    });
+  } catch (cause) {
+    if (path === '/api/v1/auth/me') window.location.replace('/login');
+    throw cause;
+  }
   if (response.status === 401) {
     window.location.assign('/login');
     throw new Error('Phiên đăng nhập đã hết hạn.');
