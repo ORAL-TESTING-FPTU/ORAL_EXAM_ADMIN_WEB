@@ -184,8 +184,7 @@ export default function AdminDashboard() {
     try {
       const { user: current } = await request<{ user: User | { role: 'STUDENT' } }>('/api/v1/auth/me');
       if (current.role === 'STUDENT') {
-        setUser(null);
-        setError('Web quản lý dành cho tài khoản hội đồng và giám thị.');
+        window.location.replace('/login');
         return;
       }
       setUser(current);
@@ -528,7 +527,7 @@ export default function AdminDashboard() {
   }
 
   if (loading && !user) return <main className="center-state">Đang kiểm tra phiên đăng nhập…</main>;
-  if (!user) return <main className="center-state"><p>{error || 'Đang chuyển đến trang đăng nhập…'}</p><a href="/login">Mở đăng nhập</a></main>;
+  if (!user) return <main className="center-state">Đang chuyển đến trang đăng nhập…</main>;
 
   const tabMeta: Record<WorkspaceTab, { label: string; description: string }> = {
     overview: { label: 'Tổng quan', description: 'Tóm tắt tình hình các ca thi.' },
