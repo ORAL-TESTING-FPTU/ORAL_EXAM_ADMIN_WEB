@@ -38,11 +38,13 @@ export default function WorkspaceSidebar({
   useEffect(() => {
     if (activeSection) setCollapsedSections((current) => current[activeSection] ? { ...current, [activeSection]: false } : current);
   }, [activeTab, activeSection]);
-  const roleLabel = user.role === 'COUNCIL'
-    ? 'Hội đồng'
-    : user.role === 'PROCTOR'
-      ? 'Giám thị'
-      : user.role;
+  const roleLabel = user.role === 'ADMIN'
+    ? 'Quản trị viên'
+    : user.role === 'COUNCIL'
+      ? 'Hội đồng'
+      : user.role === 'PROCTOR'
+        ? 'Giám thị'
+        : user.role;
 
   return (
     <aside className="sidebar">

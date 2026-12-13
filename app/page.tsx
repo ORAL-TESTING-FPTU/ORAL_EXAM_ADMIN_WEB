@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -35,12 +35,15 @@ import WorkspaceSidebar, { type WorkspaceSidebarSection, type WorkspaceTab } fro
 import StudentDirectory, { type Student, type StudentChanges } from '@/components/StudentDirectory';
 import StudentCombobox from '@/components/StudentCombobox';
 import DropdownSelect from '@/components/DropdownSelect';
+import DataTable from '@/components/DataTable';
 import SessionRecordingManager from '@/components/SessionRecordingManager';
 import SubmissionLibrary from '@/components/SubmissionLibrary';
 import RecordingOperations from '@/components/RecordingOperations';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
-type User = { id: string; email: string; fullName: string; role: 'COUNCIL' | 'PROCTOR' };
+type User = { id: string; email: string; fullName: string; role: 'ADMIN' | 'COUNCIL' | 'PROCTOR'; isActive?: boolean; createdAt?: string };
+const canOperateExams = (role: User['role'] | undefined) => role === 'ADMIN' || role === 'COUNCIL';
+const roleLabel = (role: User['role']) => role === 'ADMIN' ? 'Quản trị viên' : role === 'COUNCIL' ? 'Hội đồng' : 'Giám thị';
 type ExamSourcePreview = { formSourceId: string; courseCode: string; formNo: string; title: string; totalMinutes: number; totalPoints: number; partCount: number; sectionCount: number; itemCount: number; revisionNo: number };
 type Candidate = {
   id: string; candidateRef: string; fullName: string; studentId: string | null;
@@ -98,6 +101,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const body = await response.json().catch(() => ({}));
     const errors: Record<string, string> = {
       EMAIL_ALREADY_EXISTS: 'Email này đã có tài khoản.', SESSION_CODE_ALREADY_EXISTS: 'Mã ca thi đã tồn tại.',
+      LAST_ACTIVE_ADMIN_REQUIRED: 'Phải giữ lại ít nhất một quản trị viên đang hoạt động.',
       CANDIDATE_ALREADY_IN_SESSION: 'Mã thí sinh đã có trong ca.', INVALID_STATUS_TRANSITION: 'Không thể chuyển trạng thái theo bước này.',
       SESSION_IS_LOCKED: 'Ca thi đã bắt đầu hoặc kết thúc, không thể sửa thông tin.',
       STUDENT_IDENTIFIER_ALREADY_EXISTS: 'Tài khoản trường hoặc email liên hệ đã tồn tại.',
@@ -130,6 +134,10 @@ export default function AdminDashboard() {
   const [user, setUser] = useState<User | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [proctors, setProctors] = useState<Proctor[]>([]);
+  const [staffAccounts, setStaffAccounts] = useState<User[]>([]);
+  const [staffRole, setStaffRole] = useState<User['role']>('PROCTOR');
+  const [staffSearch, setStaffSearch] = useState('');
+  const [savingStaffRoleId, setSavingStaffRoleId] = useState('');
   const [students, setStudents] = useState<Student[]>([]);
   const [activityLogs, setActivityLogs] = useState<StudentActivityEntry[]>([]);
   const [activityTotal, setActivityTotal] = useState(0);
@@ -189,15 +197,18 @@ export default function AdminDashboard() {
       }
       setUser(current);
       setError('');
-      const [sessionResult, proctorResult, studentResult] = await Promise.allSettled([
+      const canOperate = canOperateExams(current.role);
+      const [sessionResult, proctorResult, studentResult, accountResult] = await Promise.allSettled([
         request<{ sessions: Session[] }>('/api/v1/exam-sessions'),
-        current.role === 'COUNCIL' ? request<{ users: Proctor[] }>('/api/v1/users') : Promise.resolve({ users: [] }),
-        current.role === 'COUNCIL' ? request<{ students: Student[] }>('/api/v1/students') : Promise.resolve({ students: [] }),
+        canOperate ? request<{ users: Proctor[] }>('/api/v1/users') : Promise.resolve({ users: [] }),
+        canOperate ? request<{ students: Student[] }>('/api/v1/students') : Promise.resolve({ students: [] }),
+        current.role === 'ADMIN' ? request<{ accounts: User[] }>('/api/v1/admin/accounts') : Promise.resolve({ accounts: [] }),
       ]);
       if (sessionResult.status === 'fulfilled') setSessions(sessionResult.value.sessions);
       if (proctorResult.status === 'fulfilled') setProctors(proctorResult.value.users);
       if (studentResult.status === 'fulfilled') setStudents(studentResult.value.students);
-      for (const result of [sessionResult, proctorResult, studentResult]) {
+      if (accountResult.status === 'fulfilled') setStaffAccounts(accountResult.value.accounts);
+      for (const result of [sessionResult, proctorResult, studentResult, accountResult]) {
         if (result.status === 'rejected') throw result.reason;
       }
     } catch (cause) {
@@ -208,7 +219,7 @@ export default function AdminDashboard() {
   useEffect(() => { void load(); }, [load]);
 
   const loadActivity = useCallback(async () => {
-    if (user?.role !== 'COUNCIL') return;
+    if (!canOperateExams(user?.role)) return;
     setActivityLoading(true);
     setActivityError('');
     const params = new URLSearchParams({ page: String(activityPage), pageSize: String(activityPageSize) });
@@ -225,7 +236,7 @@ export default function AdminDashboard() {
   }, [user?.role, activityPage, activityPageSize, activitySearch, activityAction, activitySessionId]);
 
   useEffect(() => {
-    if (activeTab !== 'activity' || user?.role !== 'COUNCIL') return;
+    if (activeTab !== 'activity' || !canOperateExams(user?.role)) return;
     const timeout = window.setTimeout(() => void loadActivity(), activitySearch ? 250 : 0);
     return () => window.clearTimeout(timeout);
   }, [activeTab, user?.role, loadActivity, activitySearch]);
@@ -331,7 +342,7 @@ export default function AdminDashboard() {
   const assignedStudents = new Set(selected?.candidates.map((candidate) => candidate.studentId));
   const availableStudents = students.filter((student) => student.isActive && student.username && !assignedStudents.has(student.id));
   const availableProctors = proctors.filter((proctor) => !selected?.proctors.some((assigned) => assigned.id === proctor.id));
-  const canEditRoster = user?.role === 'COUNCIL' && (selected?.status === 'DRAFT' || selected?.status === 'SCHEDULED');
+  const canEditRoster = canOperateExams(user?.role) && (selected?.status === 'DRAFT' || selected?.status === 'SCHEDULED');
   const canEditAttendance = Boolean(selected && !['COMPLETED', 'CANCELLED'].includes(selected.status));
 
   async function perform(action: () => Promise<unknown>, message: string): Promise<boolean> {
@@ -403,14 +414,27 @@ export default function AdminDashboard() {
     } finally { setPreviewingExam(false); }
   }
 
-  async function createProctor(event: FormEvent<HTMLFormElement>) {
+  async function createStaffAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const created = await perform(() => request('/api/v1/users', { method: 'POST', body: JSON.stringify({
-      fullName: data.get('fullName'), email: data.get('email'), password: data.get('password'),
-    }) }), 'Đã tạo tài khoản giám thị.');
-    if (created) form.reset();
+    const created = await perform(() => request('/api/v1/admin/accounts', { method: 'POST', body: JSON.stringify({
+      role: data.get('role'), fullName: data.get('fullName'), email: data.get('email'), password: data.get('password'),
+    }) }), 'Đã tạo tài khoản nhân sự.');
+    if (created) { form.reset(); setStaffRole('PROCTOR'); }
+  }
+
+  async function updateStaffRole(account: User, role: User['role']) {
+    if (role === account.role) return;
+    setSavingStaffRoleId(account.id);
+    const updated = await perform(() => request<{ user: User }>(`/api/v1/admin/accounts/${account.id}`, {
+      method: 'PATCH', body: JSON.stringify({ role }),
+    }), `Đã cập nhật vai trò của ${account.fullName}.`);
+    if (updated) {
+      setStaffAccounts((current) => current.map((item) => item.id === account.id ? { ...item, role } : item));
+      if (account.id === user?.id && role !== 'ADMIN') setActiveTab('overview');
+    }
+    setSavingStaffRoleId('');
   }
 
   function saveStudent(id: string | null, changes: StudentChanges) {
@@ -533,21 +557,24 @@ export default function AdminDashboard() {
     overview: { label: 'Tổng quan', description: 'Tóm tắt tình hình các ca thi.' },
     sessions: { label: 'Ca thi', description: 'Theo dõi lịch, roster và tiến độ từng ca.' },
     'create-session': { label: 'Tạo ca thi', description: 'Lập ca thi mới và chuẩn bị thông tin ban đầu.' },
-    proctors: { label: 'Giám thị', description: 'Cấp tài khoản và xem danh sách giám thị.' },
+    proctors: { label: 'Tài khoản nhân sự', description: 'Tạo tài khoản Admin, Hội đồng và Giám thị.' },
     students: { label: 'Sinh viên', description: 'Quản lý tài khoản sinh viên.' },
     activity: { label: 'Nhật ký thi', description: 'Theo dõi các mốc thao tác trong bài thi của sinh viên.' },
     submissions: { label: 'Bài làm', description: 'Tra cứu câu trả lời và kết quả chấm của thí sinh.' },
     'recording-ops': { label: 'Vận hành audio', description: 'Theo dõi và xử lý queue xác minh bản ghi.' },
   };
-  const navSections: WorkspaceSidebarSection[] = user.role === 'COUNCIL'
+  const normalizedStaffSearch = staffSearch.trim().toLocaleLowerCase('vi');
+  const filteredStaffAccounts = staffAccounts.filter((account) =>
+    [account.fullName, account.email, roleLabel(account.role)].some((value) => value.toLocaleLowerCase('vi').includes(normalizedStaffSearch)),
+  );
+  const navSections: WorkspaceSidebarSection[] = canOperateExams(user.role)
     ? [
-      { label: 'GIÁM THỊ', items: [
+      { label: 'ĐIỀU HÀNH', items: [
         { id: 'overview', label: 'Tổng quan', icon: LuLayoutDashboard },
         { id: 'sessions', label: 'Ca thi', icon: LuCalendarDays },
       ] },
       { label: 'HỘI ĐỒNG', items: [
         { id: 'create-session', label: 'Tạo ca thi', icon: LuCalendarCheck2 },
-        { id: 'proctors', label: 'Giám thị', icon: LuUserRoundPlus },
         { id: 'students', label: 'Sinh viên', icon: LuUsers },
         { id: 'submissions', label: 'Bài làm', icon: LuClipboardList },
       ] },
@@ -555,6 +582,9 @@ export default function AdminDashboard() {
         { id: 'activity', label: 'Nhật ký thi', icon: LuHistory },
         { id: 'recording-ops', label: 'Vận hành audio', icon: LuActivity },
       ] },
+      ...(user.role === 'ADMIN' ? [{ label: 'QUẢN TRỊ HỆ THỐNG', items: [
+        { id: 'proctors' as const, label: 'Tài khoản nhân sự', icon: LuUserRoundPlus },
+      ] }] : []),
     ]
     : [{ label: 'GIÁM THỊ', items: [
       { id: 'overview', label: 'Tổng quan', icon: LuLayoutDashboard },
@@ -606,7 +636,7 @@ export default function AdminDashboard() {
         <header className="topbar">
           <div><span className="crumb">{activeGroup}</span><span className="crumb-sep">/</span><strong>{activeTabMeta.label}</strong></div>
           <div className="top-actions">
-            <span className="role-chip">{user.role === 'COUNCIL' ? 'HỘI ĐỒNG' : 'GIÁM THỊ'}</span>
+            <span className="role-chip">{roleLabel(user.role).toUpperCase()}</span>
           </div>
         </header>
         {error || notice ? <div className="toast-stack">
@@ -687,7 +717,7 @@ export default function AdminDashboard() {
                       <span className="overview-session-copy"><strong>{item.name}</strong><small>{item.code} · {item.subject}</small></span>
                       <span className="overview-upcoming-time">{new Date(item.startsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>
                     </button>
-                  ))}</div> : <div className="overview-compact-empty"><LuCalendarClock aria-hidden="true" /><div><strong>Chưa có ca thi sắp tới</strong><span>{user.role === 'COUNCIL' ? 'Tạo ca thi để bắt đầu xếp lịch.' : 'Ca được phân công sẽ hiển thị tại đây.'}</span></div>{user.role === 'COUNCIL' ? <button className="button secondary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>}
+                  ))}</div> : <div className="overview-compact-empty"><LuCalendarClock aria-hidden="true" /><div><strong>Chưa có ca thi sắp tới</strong><span>{canOperateExams(user.role) ? 'Tạo ca thi để bắt đầu xếp lịch.' : 'Ca được phân công sẽ hiển thị tại đây.'}</span></div>{canOperateExams(user.role) ? <button className="button secondary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>}
                 </article>
               </section>
             </>
@@ -697,7 +727,7 @@ export default function AdminDashboard() {
             <>
               <section className="page-heading session-page-heading">
                 <div><p className="eyebrow">ĐIỀU HÀNH KỲ THI</p><h1>{sessionDetailOpen ? 'Chi tiết ca thi' : 'Ca thi'}</h1><p className="muted">{sessionDetailOpen && selected ? `${selected.name} · ${selected.code} · ${selected.subject}` : tabMeta.sessions.description}</p></div>
-                <div className="heading-actions">{sessionDetailOpen ? <button className="button secondary" type="button" onClick={() => setSessionDetailOpen(false)}><LuArrowLeft aria-hidden="true" />Quay lại danh sách</button> : <><div className="heading-count session-total"><strong>{sessions.length}</strong><span>ca thi</span></div>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</>}</div>
+                <div className="heading-actions">{sessionDetailOpen ? <button className="button secondary" type="button" onClick={() => setSessionDetailOpen(false)}><LuArrowLeft aria-hidden="true" />Quay lại danh sách</button> : <><div className="heading-count session-total"><strong>{sessions.length}</strong><span>ca thi</span></div>{canOperateExams(user.role) ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</>}</div>
               </section>
               {!sessionDetailOpen ? <>
               <div className="section-heading session-section-heading"><div><h2>Danh sách ca</h2><p className="muted">Chọn mã ca để mở chi tiết và thao tác.</p></div><div className="session-heading-tools"><div className="status-legend"><span><i className="dot green" /> Đã lên lịch</span><span><i className="dot amber" /> Đang thi</span></div></div></div>
@@ -710,7 +740,7 @@ export default function AdminDashboard() {
                     <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleSession}–{lastVisibleSession}</strong> trong <strong>{sessions.length}</strong> ca</span>
                     <div className="session-pagination-controls"><button type="button" disabled={currentSessionPage <= 1} aria-label="Trang trước" onClick={() => setSessionPage(currentSessionPage - 1)}>Trước</button><span>Trang <strong>{currentSessionPage}</strong> / {sessionPageCount}</span><button type="button" disabled={currentSessionPage >= sessionPageCount} aria-label="Trang sau" onClick={() => setSessionPage(currentSessionPage + 1)}>Sau</button></div>
                     <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số ca mỗi trang" value={String(sessionPageSize)} onChange={(value) => { setSessionPageSize(Number(value)); setSessionPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
-                  </div></> : <div className="empty-state"><LuCalendarDays aria-hidden="true" /><strong>Chưa có ca thi</strong><p>{user.role === 'COUNCIL' ? 'Tạo ca thi đầu tiên để bắt đầu quản lý.' : 'Hội đồng chưa phân công ca cho bạn.'}</p>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>}
+                  </div></> : <div className="empty-state"><LuCalendarDays aria-hidden="true" /><strong>Chưa có ca thi</strong><p>{canOperateExams(user.role) ? 'Tạo ca thi đầu tiên để bắt đầu quản lý.' : 'Hội đồng chưa phân công ca cho bạn.'}</p>{canOperateExams(user.role) ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</div>}
                 </section>
               </div>
               </> : null}
@@ -722,26 +752,26 @@ export default function AdminDashboard() {
                     <button id="detail-tab-config" className={detailTab === 'config' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'config'} aria-controls="detail-panel-config" onClick={() => setDetailTab('config')}>Cấu hình ca thi</button>
                     <button id="detail-tab-students" className={detailTab === 'students' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'students'} aria-controls="detail-panel-students" onClick={() => setDetailTab('students')}>Sinh viên<span className="detail-tab-count">{selected.candidates.length}</span></button>
                     <button id="detail-tab-proctors" className={detailTab === 'proctors' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'proctors'} aria-controls="detail-panel-proctors" onClick={() => setDetailTab('proctors')}>Giám thị<span className="detail-tab-count">{selected.proctors.length}</span></button>
-                    {user.role === 'COUNCIL' ? <button id="detail-tab-recordings" className={detailTab === 'recordings' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'recordings'} aria-controls="detail-panel-recordings" onClick={() => setDetailTab('recordings')}><LuHeadphones aria-hidden="true" />Audio</button> : null}
+                    {canOperateExams(user.role) ? <button id="detail-tab-recordings" className={detailTab === 'recordings' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'recordings'} aria-controls="detail-panel-recordings" onClick={() => setDetailTab('recordings')}><LuHeadphones aria-hidden="true" />Audio</button> : null}
                     <button id="detail-tab-progress" className={detailTab === 'progress' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'progress'} aria-controls="detail-panel-progress" onClick={() => setDetailTab('progress')}><LuActivity aria-hidden="true" />Theo dõi</button>
                   </div>
                   <div key={detailTab} className="detail-tab-content">
                   {detailTab === 'config' ? <div id="detail-panel-config" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-config">
                   <div className="detail-facts"><div><small>THỜI GIAN</small><strong>{dateLabel(selected.startsAt)}</strong><span>đến {new Date(selected.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span></div><div><small>MÃ ĐỀ</small><strong><LuHash aria-hidden="true" />{selected.examCode || 'Chưa có mã đề'}</strong></div><div className="detail-facts-actions">
-                    {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <>
+                    {canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <>
                       {selected.status === 'DRAFT' ? <button className="button primary" disabled={busy} onClick={() => void updateStatus('SCHEDULED')}>Đưa lên lịch</button> : <button className="button primary session-action-button" disabled={busy} onClick={() => void updateStatus('IN_PROGRESS')}><LuPlay aria-hidden="true" /><span>Bắt đầu ca thi</span></button>}
                       <button className="button danger-quiet" disabled={busy} onClick={() => void updateStatus('CANCELLED')}><LuCircleX aria-hidden="true" />Hủy ca</button>
                     </> : null}
                     {selected.status === 'IN_PROGRESS' ? <button className="button primary session-action-button" disabled={busy} onClick={() => void updateStatus('COMPLETED')}><LuCheck aria-hidden="true" /><span>Kết thúc ca</span></button> : null}
                   </div></div>
-                  {user.role === 'COUNCIL' ? <div className="exam-import-panel">
+                  {canOperateExams(user.role) ? <div className="exam-import-panel">
                     <div className="exam-import-copy"><strong>Đề thi đã nạp</strong>{selected.examRevisionNo ? <span>Revision {selected.examRevisionNo} · {selected.examChecksum?.slice(0, 12)}… · {selected.examImportedAt ? dateLabel(selected.examImportedAt) : ''}</span> : <span>{selected.formSourceId ? 'Chưa tải đề từ kho.' : 'Nhập ID nguồn đề rồi lưu để bắt đầu nạp.'}</span>}</div>
                     <div className="exam-import-actions">
                       {selected.examRevisionNo ? <Link className="button secondary" href={`/sessions/${selected.id}/exam`}><LuEye aria-hidden="true" />Xem đề đã nạp</Link> : null}
                       {selected.status === 'DRAFT' || selected.status === 'SCHEDULED' ? <button className="button secondary" type="button" disabled={busy || !selected.formSourceId} onClick={() => void importExamPackage()}><LuDownload aria-hidden="true" />{selected.examRevisionNo ? 'Tải bản duyệt mới' : 'Tải đề từ kho'}</button> : <span className="exam-import-locked">Ca đã bắt đầu</span>}
                     </div>
                   </div> : null}
-                  {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <form key={selected.id} className="form-grid edit-form" onSubmit={(event) => void updateSession(event)}>
+                  {canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <form key={selected.id} className="form-grid edit-form" onSubmit={(event) => void updateSession(event)}>
                     <div className="edit-form-heading"><span><LuCalendarCheck2 aria-hidden="true" /></span><div><strong>Thông tin cấu hình</strong><small>Cập nhật thông tin và thời gian của ca thi.</small></div></div>
                     <div className="edit-form-fields">
                       <label>Mã ca<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
@@ -790,11 +820,11 @@ export default function AdminDashboard() {
                   </section> : null}
                   {detailTab === 'proctors' ? <section className="participant-section proctor-section">
                     <div className="roster-head participant-head"><div className="participant-heading"><span className="participant-icon proctor"><LuUserCheck aria-hidden="true" /></span><div><h3>Giám thị</h3><span>Nhân sự được phân công vào ca</span></div></div><span className="participant-count">{selected.proctors.length} giám thị</span></div>
-                    {user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') && availableProctors.length ? <form className="inline-form assign-form" onSubmit={(event) => void assignProctor(event)}><DropdownSelect className="assign-form-dropdown" name="userId" required value={assignedProctorId} onChange={setAssignedProctorId} options={availableProctors.map((proctor) => ({ value: proctor.id, label: proctor.fullName, secondaryLabel: proctor.email, searchText: `${proctor.fullName} ${proctor.email}` }))} placeholder="Chọn giám thị" ariaLabel="Chọn giám thị" searchable searchPlaceholder="Tìm giám thị..." /><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Phân công</button></form> : null}
-                    {selected.proctors.length ? <div className="proctor-list">{selected.proctors.map((proctor) => <div className="proctor-chip" key={proctor.id}><span className="avatar small">{proctor.fullName.slice(0, 1)}</span><span><strong>{proctor.fullName}</strong><small>{proctor.email}</small></span>{user.role === 'COUNCIL' && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <button className="remove-assignment" type="button" aria-label={`Bỏ phân công ${proctor.fullName}`} onClick={() => void removeProctor(proctor.id)}><LuX aria-hidden="true" /></button> : null}</div>)}</div> : <div className="participant-empty"><LuUserCheck aria-hidden="true" /><span>Chưa phân công giám thị</span><small>Giám thị được phân công sẽ hiển thị tại đây.</small></div>}
+                    {canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') && availableProctors.length ? <form className="inline-form assign-form" onSubmit={(event) => void assignProctor(event)}><DropdownSelect className="assign-form-dropdown" name="userId" required value={assignedProctorId} onChange={setAssignedProctorId} options={availableProctors.map((proctor) => ({ value: proctor.id, label: proctor.fullName, secondaryLabel: proctor.email, searchText: `${proctor.fullName} ${proctor.email}` }))} placeholder="Chọn giám thị" ariaLabel="Chọn giám thị" searchable searchPlaceholder="Tìm giám thị..." /><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Phân công</button></form> : null}
+                    {selected.proctors.length ? <div className="proctor-list">{selected.proctors.map((proctor) => <div className="proctor-chip" key={proctor.id}><span className="avatar small">{proctor.fullName.slice(0, 1)}</span><span><strong>{proctor.fullName}</strong><small>{proctor.email}</small></span>{canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <button className="remove-assignment" type="button" aria-label={`Bỏ phân công ${proctor.fullName}`} onClick={() => void removeProctor(proctor.id)}><LuX aria-hidden="true" /></button> : null}</div>)}</div> : <div className="participant-empty"><LuUserCheck aria-hidden="true" /><span>Chưa phân công giám thị</span><small>Giám thị được phân công sẽ hiển thị tại đây.</small></div>}
                   </section> : null}
                   </div> : null}
-                  {detailTab === 'recordings' && user.role === 'COUNCIL' ? <div id="detail-panel-recordings" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-recordings"><SessionRecordingManager key={selected.id} sessionId={selected.id} /></div> : null}
+                  {detailTab === 'recordings' && canOperateExams(user.role) ? <div id="detail-panel-recordings" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-recordings"><SessionRecordingManager key={selected.id} sessionId={selected.id} /></div> : null}
                   {detailTab === 'progress' ? <section id="detail-panel-progress" className="progress-monitor" role="tabpanel" aria-labelledby="detail-tab-progress">
                     <div className="progress-monitor-head">
                       <div><h3>Tiến độ sinh viên</h3><p>{selected.status === 'IN_PROGRESS' ? 'Trạng thái bài thi được cập nhật trực tiếp khi có thay đổi.' : 'Trạng thái sinh viên được lưu từ lần cập nhật gần nhất của ca thi.'}</p></div>
@@ -824,7 +854,7 @@ export default function AdminDashboard() {
             </>
           ) : null}
 
-          {activeTab === 'create-session' && user.role === 'COUNCIL' ? (
+          {activeTab === 'create-session' && canOperateExams(user.role) ? (
             <>
               <section className="page-heading"><div><p className="eyebrow">QUẢN TRỊ KỲ THI</p><h1>Tạo ca thi</h1><p className="muted">{tabMeta['create-session'].description}</p></div></section>
               <div className="create-session-layout">
@@ -904,28 +934,28 @@ export default function AdminDashboard() {
             </>
           ) : null}
 
-          {activeTab === 'students' && user.role === 'COUNCIL' ? (
+          {activeTab === 'students' && canOperateExams(user.role) ? (
             <StudentDirectory students={students} busy={busy} onSave={saveStudent} onSetActive={setStudentActive} />
           ) : null}
 
-          {activeTab === 'submissions' && user.role === 'COUNCIL' ? (
+          {activeTab === 'submissions' && canOperateExams(user.role) ? (
             <SubmissionLibrary sessions={sessions.map(({ id, code, name }) => ({ id, code, name }))} />
           ) : null}
 
-          {activeTab === 'activity' && user.role === 'COUNCIL' ? (
+          {activeTab === 'activity' && canOperateExams(user.role) ? (
             <>
               <section className="page-heading activity-page-heading">
                 <div><p className="eyebrow">GIÁM SÁT BÀI THI</p><h1>Nhật ký thi</h1><p className="muted">Các mốc thao tác trên máy sinh viên, sắp xếp mới nhất trước.</p></div>
                 <div className="activity-total"><strong>{activityTotal}</strong><span>sự kiện</span></div>
               </section>
-              <section className="activity-toolbar" aria-label="Lọc nhật ký thi">
-                <label className="activity-search"><LuSearch aria-hidden="true" /><input value={activitySearch} onChange={(event) => { setActivitySearch(event.target.value); setActivityPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc mã ca" aria-label="Tìm nhật ký" /></label>
-                <DropdownSelect ariaLabel="Lọc theo hoạt động" value={activityAction} onChange={(value) => { setActivityAction(value); setActivityPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
-                <DropdownSelect ariaLabel="Lọc theo ca thi" value={activitySessionId} onChange={(value) => { setActivitySessionId(value); setActivityPage(1); }} options={[{ value: '', label: 'Tất cả ca thi' }, ...sessions.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}`, searchText: `${item.code} ${item.name}` }))]} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
-                <button className="button secondary activity-refresh" type="button" disabled={activityLoading} onClick={() => void loadActivity()}><LuRefreshCw aria-hidden="true" />Làm mới</button>
-              </section>
               {activityError ? <div className="activity-error" role="alert">{activityError}</div> : null}
               <section className="panel activity-log-panel" aria-label="Nhật ký hoạt động thi">
+                <section className="activity-toolbar activity-log-toolbar" aria-label="Lọc nhật ký thi">
+                  <label className="activity-search"><LuSearch aria-hidden="true" /><input value={activitySearch} onChange={(event) => { setActivitySearch(event.target.value); setActivityPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc mã ca" aria-label="Tìm nhật ký" /></label>
+                  <DropdownSelect ariaLabel="Lọc theo hoạt động" value={activityAction} onChange={(value) => { setActivityAction(value); setActivityPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
+                  <DropdownSelect ariaLabel="Lọc theo ca thi" value={activitySessionId} onChange={(value) => { setActivitySessionId(value); setActivityPage(1); }} options={[{ value: '', label: 'Tất cả ca thi' }, ...sessions.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}`, searchText: `${item.code} ${item.name}` }))]} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
+                  <button className="button secondary activity-refresh" type="button" disabled={activityLoading} onClick={() => void loadActivity()}><LuRefreshCw aria-hidden="true" />Làm mới</button>
+                </section>
                 {activityLoading && !activityLogs.length ? <div className="activity-empty">Đang tải nhật ký thi…</div> : activityLogs.length ? <>
                   <div className="session-table-scroll"><table className="session-table activity-table"><thead><tr><th>Thời điểm</th><th>Sinh viên</th><th>MSSV</th><th>Ca thi</th><th>Hoạt động</th><th>Vị trí</th><th>Nguồn</th></tr></thead><tbody>
                     {activityLogs.map((log) => <tr key={log.id}>
@@ -941,32 +971,64 @@ export default function AdminDashboard() {
                   <div className="session-table-pagination">
                     <span className="session-pagination-summary">Hiển thị <strong>{(activityPage - 1) * activityPageSize + 1}–{Math.min(activityPage * activityPageSize, activityTotal)}</strong> trong <strong>{activityTotal}</strong> sự kiện</span>
                     <div className="session-pagination-controls"><button type="button" disabled={activityPage <= 1 || activityLoading} onClick={() => setActivityPage((page) => page - 1)}>Trước</button><span>Trang <strong>{activityPage}</strong> / {Math.max(1, Math.ceil(activityTotal / activityPageSize))}</span><button type="button" disabled={activityPage >= Math.ceil(activityTotal / activityPageSize) || activityLoading} onClick={() => setActivityPage((page) => page + 1)}>Sau</button></div>
-                    <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số nhật ký mỗi trang" value={String(activityPageSize)} onChange={(value) => { setActivityPageSize(Number(value)); setActivityPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label>
+                    <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" portal ariaLabel="Số nhật ký mỗi trang" value={String(activityPageSize)} onChange={(value) => { setActivityPageSize(Number(value)); setActivityPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label>
                   </div>
                 </> : <div className="activity-empty"><LuListChecks aria-hidden="true" /><strong>{activityLoading ? 'Đang tải nhật ký thi…' : 'Chưa có hoạt động thi'}</strong><span>{activityError || 'Sự kiện từ bài thi của sinh viên sẽ xuất hiện tại đây.'}</span></div>}
               </section>
             </>
           ) : null}
 
-          {activeTab === 'recording-ops' && user.role === 'COUNCIL' ? <RecordingOperations /> : null}
+          {activeTab === 'recording-ops' && canOperateExams(user.role) ? <RecordingOperations /> : null}
 
-          {activeTab === 'proctors' && user.role === 'COUNCIL' ? (
+          {activeTab === 'proctors' && user.role === 'ADMIN' ? (
             <>
-              <section className="page-heading"><div><p className="eyebrow">QUẢN TRỊ TÀI KHOẢN</p><h1>Giám thị</h1><p className="muted">{tabMeta.proctors.description}</p></div><div className="heading-count"><strong>{proctors.length}</strong><span>giám thị</span></div></section>
-              <section className="panel create-panel proctor-create">
-                <div className="panel-title"><div className="section-icon blue"><LuUserRoundPlus aria-hidden="true" /></div><div><h2>Cấp tài khoản giám thị</h2><p className="muted">Mật khẩu tối thiểu 12 ký tự; không bắt buộc đổi khi đăng nhập.</p></div></div>
-                <form className="form-grid user-form" onSubmit={(event) => void createProctor(event)}>
+              <section className="page-heading submission-page-heading"><div><p className="eyebrow">QUẢN TRỊ HỆ THỐNG</p><h1>Tài khoản nhân sự</h1><p className="muted">Quản lý tài khoản và phân quyền.</p></div><div className="heading-count"><strong>{staffAccounts.length}</strong><span>tài khoản</span></div></section>
+              <section className="panel create-panel staff-create-panel">
+                <div className="panel-title"><div className="section-icon blue"><LuUserRoundPlus aria-hidden="true" /></div><div><h2>Cấp tài khoản nhân sự</h2></div></div>
+                <form className="form-grid staff-create-form" onSubmit={(event) => void createStaffAccount(event)}>
+                  <label>Vai trò<DropdownSelect
+                    className="staff-role-select"
+                    name="role"
+                    value={staffRole}
+                    onChange={(value) => setStaffRole(value as User['role'])}
+                    options={[{ value: 'ADMIN', label: 'Quản trị viên' }, { value: 'COUNCIL', label: 'Hội đồng' }, { value: 'PROCTOR', label: 'Giám thị' }]}
+                    placeholder="Chọn vai trò"
+                    ariaLabel="Vai trò tài khoản"
+                    required
+                  /></label>
                   <label>Họ và tên<input name="fullName" required minLength={2} placeholder="Nguyễn Văn A" /></label>
-                  <label>Email<input name="email" type="email" required placeholder="giamthi@donvi.edu.vn" /></label>
+                  <label>Email<input name="email" type="email" required placeholder="ten@donvi.edu.vn" /></label>
                   <label>Mật khẩu tạm<input name="password" type="password" required minLength={12} autoComplete="new-password" placeholder="Ít nhất 12 ký tự" /></label>
-                  <div className="form-end"><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Tạo tài khoản</button></div>
+                  <div className="form-end staff-form-end"><button className="button primary" disabled={busy}><LuPlus aria-hidden="true" />{busy ? 'Đang tạo…' : 'Tạo tài khoản'}</button></div>
                 </form>
               </section>
-              <section className="panel directory-panel">
-                <div className="section-heading directory-heading"><div><h2>Danh sách giám thị</h2><p className="muted">Tài khoản hiện có để phân công vào ca thi.</p></div><span className="directory-count">{proctors.length} tài khoản</span></div>
-                {proctors.length ? <div className="directory-list">{proctors.map((proctor) => (
-                  <div className="directory-row" key={proctor.id}><span className="avatar" aria-hidden="true">{proctor.fullName.slice(0, 1)}</span><span className="directory-person"><strong>{proctor.fullName}</strong></span><small className="directory-email">{proctor.email}</small><span className="directory-role">Giám thị</span></div>
-                ))}</div> : <div className="empty-state directory-empty"><LuUsers aria-hidden="true" /><strong>Chưa có tài khoản giám thị</strong><p>Tạo tài khoản ở biểu mẫu phía trên để bắt đầu phân công.</p></div>}
+              <section className="panel directory-panel staff-directory-panel">
+                <div className="student-directory-toolbar">
+                  <h2>Danh sách tài khoản</h2>
+                  <div className="student-directory-tools">
+                    <label className="student-search"><LuSearch aria-hidden="true" /><input type="search" aria-label="Tìm tài khoản nhân sự" placeholder="Tìm tên hoặc email" value={staffSearch} onChange={(event) => setStaffSearch(event.target.value)} /></label>
+                  </div>
+                </div>
+                {filteredStaffAccounts.length ? <DataTable wrapperClassName="staff-table-scroll" className="staff-directory-table" ariaLabel="Danh sách tài khoản nhân sự">
+
+                    <thead><tr><th scope="col">Nhân sự</th><th scope="col">Email</th><th scope="col">Vai trò</th><th scope="col">Trạng thái</th><th scope="col">Ngày tạo</th></tr></thead>
+                    <tbody>{filteredStaffAccounts.map((account) => (
+                      <tr key={account.id}>
+                        <td><div className="staff-person"><span className="avatar" aria-hidden="true">{account.fullName.slice(0, 1)}</span><strong>{account.fullName}</strong></div></td>
+                        <td className="staff-email">{account.email}</td>
+                        <td>{savingStaffRoleId === account.id ? <span className="staff-role-saving">Đang lưu…</span> : <DropdownSelect
+                          className="staff-role-cell-select"
+                          portal
+                          value={account.role}
+                          onChange={(value) => void updateStaffRole(account, value as User['role'])}
+                          options={[{ value: 'ADMIN', label: 'Quản trị viên' }, { value: 'COUNCIL', label: 'Hội đồng' }, { value: 'PROCTOR', label: 'Giám thị' }]}
+                          placeholder="Chọn vai trò"
+                          ariaLabel={`Vai trò của ${account.fullName}`}
+                        />}</td>
+                        <td><span className={`staff-status ${account.isActive ? 'is-active' : 'is-inactive'}`}><i aria-hidden="true" />{account.isActive ? 'Đang hoạt động' : 'Đã khóa'}</span></td>
+                        <td className="staff-created">{account.createdAt ? new Date(account.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'}</td>
+                      </tr>
+                    ))}</tbody></DataTable> : <div className="empty-state directory-empty"><LuUsers aria-hidden="true" /><strong>{staffAccounts.length ? 'Không tìm thấy tài khoản' : 'Chưa có tài khoản nhân sự'}</strong><p>{staffAccounts.length ? 'Thử tìm theo tên hoặc email.' : 'Tạo tài khoản từ biểu mẫu phía trên để bắt đầu.'}</p></div>}
               </section>
             </>
           ) : null}

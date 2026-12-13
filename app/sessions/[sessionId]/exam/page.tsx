@@ -8,7 +8,7 @@ import WorkspaceSidebar, { type WorkspaceSidebarSection, type WorkspaceTab } fro
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type PackageResponse = { exam: ExamPackagePreviewData; importedExam: ImportedExamMetadata };
-type User = { id: string; email: string; fullName: string; role: 'COUNCIL' | 'PROCTOR' };
+type User = { id: string; email: string; fullName: string; role: 'ADMIN' | 'COUNCIL' | 'PROCTOR' };
 
 export default function ExamPackagePage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -63,10 +63,12 @@ export default function ExamPackagePage() {
       { id: 'sessions', label: 'Ca thi', icon: LuCalendarDays },
     ] },
   ];
-  if (user?.role === 'COUNCIL') navSections.push({ label: 'QUẢN TRỊ', items: [
+  if (user?.role === 'COUNCIL' || user?.role === 'ADMIN') navSections.push({ label: 'HỘI ĐỒNG', items: [
     { id: 'create-session', label: 'Tạo ca thi', icon: LuCalendarCheck2 },
-    { id: 'proctors', label: 'Giám thị', icon: LuUserRoundPlus },
     { id: 'students', label: 'Sinh viên', icon: LuUsers },
+  ] });
+  if (user?.role === 'ADMIN') navSections.push({ label: 'QUẢN TRỊ HỆ THỐNG', items: [
+    { id: 'proctors', label: 'Tài khoản nhân sự', icon: LuUserRoundPlus },
   ] });
 
   async function logout() {
@@ -94,7 +96,7 @@ export default function ExamPackagePage() {
         <header className="topbar">
           <div><span className="crumb">Điều hành</span><span className="crumb-sep">/</span><strong>Ca thi</strong><span className="crumb-sep">/</span><strong>Xem đề</strong></div>
           <div className="top-actions">
-            {user ? <span className="role-chip">{user.role === 'COUNCIL' ? 'HỘI ĐỒNG' : 'GIÁM THỊ'}</span> : null}
+            {user ? <span className="role-chip">{user.role === 'ADMIN' ? 'QUẢN TRỊ VIÊN' : user.role === 'COUNCIL' ? 'HỘI ĐỒNG' : 'GIÁM THỊ'}</span> : null}
             <button className="button secondary compact icon-action" type="button" aria-label="Làm mới" title="Làm mới" onClick={() => window.location.reload()}><LuRefreshCw aria-hidden="true" /><span>Làm mới</span></button>
           </div>
         </header>

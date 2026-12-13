@@ -1,8 +1,9 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LuCheck, LuClipboardList, LuDownload, LuHeadphones, LuRefreshCw, LuSearch, LuX } from 'react-icons/lu';
 import DropdownSelect from '@/components/DropdownSelect';
+import DataTable from '@/components/DataTable';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 const PAGE_SIZES = [10, 20, 50];
@@ -268,17 +269,17 @@ export default function SubmissionLibrary({ sessions }: { sessions: SessionOptio
       <div><p className="eyebrow">BÀI THI THÍ SINH</p><h1>Bài làm</h1><p className="muted">Xem bài đã nộp, câu trả lời và kết quả chấm theo từng ca thi.</p></div>
       <div className="activity-total"><strong>{total}</strong><span>bài làm</span></div>
     </section>
-    <section className="activity-toolbar submission-toolbar" aria-label="Lọc bài làm">
-      <label className="activity-search"><LuSearch aria-hidden="true" /><input value={searchInput} onChange={(event) => { setSearchInput(event.target.value); setPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc ca thi" aria-label="Tìm bài làm" /></label>
-      <DropdownSelect ariaLabel="Lọc trạng thái nộp" value={submissionStatus} onChange={(value) => { setSubmissionStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái nộp' }, ...Object.entries(submissionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái nộp" />
-      <DropdownSelect ariaLabel="Lọc trạng thái chấm" value={gradingStatus} onChange={(value) => { setGradingStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái chấm' }, ...Object.entries(gradingLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái chấm" />
-      <DropdownSelect ariaLabel="Lọc theo ca thi" value={sessionId} onChange={(value) => { setSessionId(value); setPage(1); }} options={sessionOptions} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
-      <button className="button secondary activity-refresh" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button>
-    </section>
     {error ? <div className="activity-error" role="alert">{error}</div> : null}
     <section className="panel submission-library-panel" aria-label="Danh sách bài làm">
+      <section className="activity-toolbar submission-toolbar" aria-label="Lọc bài làm">
+        <label className="activity-search"><LuSearch aria-hidden="true" /><input value={searchInput} onChange={(event) => { setSearchInput(event.target.value); setPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc ca thi" aria-label="Tìm bài làm" /></label>
+        <DropdownSelect ariaLabel="Lọc trạng thái nộp" value={submissionStatus} onChange={(value) => { setSubmissionStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái nộp' }, ...Object.entries(submissionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái nộp" />
+        <DropdownSelect ariaLabel="Lọc trạng thái chấm" value={gradingStatus} onChange={(value) => { setGradingStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái chấm' }, ...Object.entries(gradingLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái chấm" />
+        <DropdownSelect ariaLabel="Lọc theo ca thi" value={sessionId} onChange={(value) => { setSessionId(value); setPage(1); }} options={sessionOptions} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
+        <button className="button secondary activity-refresh" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button>
+      </section>
       {loading && !rows.length ? <div className="activity-empty">Đang tải danh sách bài làm…</div> : rows.length ? <>
-        <div className="submission-table-wrap"><table className="submission-table"><thead><tr><th>Thí sinh</th><th>Ca thi / mã đề</th><th>Đã trả lời</th><th>Trạng thái nộp</th><th>Chấm điểm</th><th /></tr></thead><tbody>
+        <DataTable><thead><tr><th>Thí sinh</th><th>Ca thi / mã đề</th><th>Đã trả lời</th><th>Trạng thái nộp</th><th>Chấm điểm</th><th /></tr></thead><tbody>
           {rows.map((row) => <tr key={row.id}>
             <td><div className="submission-student"><strong>{row.fullName}</strong><span>{row.studentUsername ?? row.candidateRef} · {row.candidateRef}</span></div></td>
             <td><div className="submission-session"><strong>{row.sessionCode} · {row.sessionName}</strong><span>{row.sessionSubject}{row.examCode ? ` · ${row.examCode}` : ''}</span></div></td>
@@ -287,7 +288,7 @@ export default function SubmissionLibrary({ sessions }: { sessions: SessionOptio
             <td><div className="submission-grade-state"><span className={`submission-state grading ${row.gradingStatus.toLowerCase()}`}>{gradingLabels[row.gradingStatus] ?? row.gradingStatus}</span>{row.gradingStatus !== 'NOT_GRADED' ? <small>{row.totalScore} / {row.maxScore} điểm</small> : null}</div></td>
             <td><button className="button secondary submission-open" type="button" onClick={() => setSelectedId(row.id)}><LuClipboardList aria-hidden="true" />Mở bài làm</button></td>
           </tr>)}
-        </tbody></table></div>
+        </tbody></DataTable>
         <div className="session-table-pagination"><span className="session-pagination-summary">Hiển thị <strong>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)}</strong> trong <strong>{total}</strong> bài làm</span><div className="session-pagination-controls"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>Trước</button><span>Trang <strong>{page}</strong> / {pageCount}</span><button type="button" disabled={page >= pageCount || loading} onClick={() => setPage((value) => value + 1)}>Sau</button></div><label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số bài làm mỗi trang" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1); }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label></div>
       </> : <div className="activity-empty"><LuClipboardList aria-hidden="true" /><strong>{error ? 'Không thể tải bài làm' : 'Chưa có bài làm phù hợp'}</strong><span>{error ? 'Kiểm tra backend rồi chọn Làm mới.' : 'Các bài làm phát sinh trong ca thi sẽ xuất hiện tại đây.'}</span></div>}
     </section>

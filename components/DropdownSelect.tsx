@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { LuCheck, LuChevronDown, LuSearch } from 'react-icons/lu';
 
 export type DropdownOption = {
@@ -25,6 +26,7 @@ type DropdownSelectProps = {
   searchPlaceholder?: string;
   emptyMessage?: string;
   className?: string;
+  portal?: boolean;
 };
 
 function normalize(value: string) {
@@ -43,6 +45,7 @@ export default function DropdownSelect({
   searchPlaceholder = 'Tìm kiếm...',
   emptyMessage = 'Không có kết quả phù hợp.',
   className = '',
+  portal = false,
 }: DropdownSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -51,6 +54,8 @@ export default function DropdownSelect({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [popoverStyle, setPopoverStyle] = useState<CSSProperties>();
   const listId = useId();
   const selected = options.find((option) => option.value === value);
   const filteredOptions = useMemo(() => {
@@ -66,9 +71,30 @@ export default function DropdownSelect({
   }, [open, searchable]);
 
   useEffect(() => {
+    if (!open || !portal) return;
+    const positionPopover = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const estimatedHeight = Math.min(searchable ? 360 : 155, window.innerHeight - 16);
+      const placeAbove = window.innerHeight - rect.bottom < estimatedHeight + 12 && rect.top > window.innerHeight - rect.bottom;
+      const top = placeAbove ? Math.max(8, rect.top - estimatedHeight - 6) : Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + 6);
+      setPopoverStyle({ position: 'fixed', top, left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)), width: rect.width, maxHeight: `min(360px, ${Math.max(120, window.innerHeight - top - 8)}px)`, zIndex: 1000 });
+    };
+    positionPopover();
+    window.addEventListener('resize', positionPopover);
+    window.addEventListener('scroll', positionPopover, true);
+    return () => {
+      window.removeEventListener('resize', positionPopover);
+      window.removeEventListener('scroll', positionPopover, true);
+    };
+  }, [open, portal, searchable]);
+
+  useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !popoverRef.current?.contains(target)) setOpen(false);
     };
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -104,10 +130,31 @@ export default function DropdownSelect({
     }
   }
 
+  const popover = open ? <div ref={popoverRef} className={`dropdown-select-popover${portal ? ' dropdown-select-popover-portal' : ''}`} style={portal ? popoverStyle : undefined}>
+    {searchable ? <div className="dropdown-select-search"><LuSearch aria-hidden="true" /><input ref={searchRef} type="search" value={query} placeholder={searchPlaceholder} aria-label={searchPlaceholder} aria-controls={listId} aria-activedescendant={filteredOptions[activeIndex] ? `${listId}-option-${activeIndex}` : undefined} onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); }} onKeyDown={handleKeyDown} /></div> : null}
+    <div ref={listRef} className="dropdown-select-options" id={listId} role="listbox" aria-label={ariaLabel} tabIndex={searchable ? undefined : -1} aria-activedescendant={!searchable && filteredOptions[activeIndex] ? `${listId}-option-${activeIndex}` : undefined} onKeyDown={searchable ? undefined : handleKeyDown}>
+      {filteredOptions.length ? filteredOptions.map((option, index) => <div
+        id={`${listId}-option-${index}`}
+        className={`dropdown-select-option${value === option.value ? ' is-selected' : ''}${activeIndex === index ? ' is-active' : ''}`}
+        role="option"
+        aria-selected={value === option.value}
+        key={option.value}
+        onMouseEnter={() => setActiveIndex(index)}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => choose(option)}
+      >
+        {option.leading ? <span className="dropdown-select-leading">{option.leading}</span> : null}
+        <span className="dropdown-select-copy"><strong>{option.optionTitle ?? option.label}</strong>{(option.optionDescription ?? option.secondaryLabel) ? <small>{option.optionDescription ?? option.secondaryLabel}</small> : null}</span>
+        {value === option.value ? <LuCheck className="dropdown-select-check" aria-hidden="true" /> : null}
+      </div>) : <div className="dropdown-select-empty">{emptyMessage}</div>}
+    </div>
+  </div> : null;
+
   function toggleOpen() {
     if (!open) {
       setQuery('');
-      setActiveIndex(0);
+      const selectedIndex = options.findIndex((option) => option.value === value);
+      setActiveIndex(Math.max(selectedIndex, 0));
     }
     setOpen((current) => !current);
   }
@@ -141,25 +188,7 @@ export default function DropdownSelect({
         </span>
         <LuChevronDown aria-hidden="true" />
       </button>
-      {open ? <div className="dropdown-select-popover">
-        {searchable ? <div className="dropdown-select-search"><LuSearch aria-hidden="true" /><input ref={searchRef} type="search" value={query} placeholder={searchPlaceholder} aria-label={searchPlaceholder} aria-controls={listId} aria-activedescendant={filteredOptions[activeIndex] ? `${listId}-option-${activeIndex}` : undefined} onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); }} onKeyDown={handleKeyDown} /></div> : null}
-        <div ref={listRef} className="dropdown-select-options" id={listId} role="listbox" aria-label={ariaLabel} tabIndex={searchable ? undefined : -1} aria-activedescendant={!searchable && filteredOptions[activeIndex] ? `${listId}-option-${activeIndex}` : undefined} onKeyDown={searchable ? undefined : handleKeyDown}>
-          {filteredOptions.length ? filteredOptions.map((option, index) => <div
-            id={`${listId}-option-${index}`}
-            className={`dropdown-select-option${value === option.value ? ' is-selected' : ''}${activeIndex === index ? ' is-active' : ''}`}
-            role="option"
-            aria-selected={value === option.value}
-            key={option.value}
-            onMouseEnter={() => setActiveIndex(index)}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => choose(option)}
-          >
-            {option.leading ? <span className="dropdown-select-leading">{option.leading}</span> : null}
-            <span className="dropdown-select-copy"><strong>{option.optionTitle ?? option.label}</strong>{(option.optionDescription ?? option.secondaryLabel) ? <small>{option.optionDescription ?? option.secondaryLabel}</small> : null}</span>
-            {value === option.value ? <LuCheck className="dropdown-select-check" aria-hidden="true" /> : null}
-          </div>) : <div className="dropdown-select-empty">{emptyMessage}</div>}
-        </div>
-      </div> : null}
+      {portal && popover ? createPortal(popover, document.body) : popover}
     </div>
   );
 }

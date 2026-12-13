@@ -1,5 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { LuPlus, LuSearch, LuUserRoundPlus, LuUsers } from 'react-icons/lu';
+import DataTable from '@/components/DataTable';
+import DropdownSelect from '@/components/DropdownSelect';
+
+const PAGE_SIZES = [10, 20, 50];
 
 export type Student = {
   id: string;
@@ -26,11 +30,16 @@ type Props = {
 export default function StudentDirectory({ students, busy, onSave, onSetActive }: Props) {
   const [editedId, setEditedId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const editedStudent = students.find((student) => student.id === editedId);
   const term = query.trim().toLocaleLowerCase('vi');
   const matched = students.filter((student) =>
     [student.fullName, student.username, student.email].some((value) => value?.toLocaleLowerCase('vi').includes(term)),
   );
+  const pageCount = Math.max(1, Math.ceil(matched.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const visibleStudents = matched.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,14 +64,14 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
 
   return (
     <>
-      <section className="page-heading">
-        <div><p className="eyebrow">QUẢN TRỊ TÀI KHOẢN</p><h1>Sinh viên</h1><p className="muted">Quản lý tài khoản trường dùng để đăng nhập vào thi.</p></div>
+      <section className="page-heading submission-page-heading">
+        <div><p className="eyebrow">QUẢN TRỊ TÀI KHOẢN</p><h1>Sinh viên</h1><p className="muted">Quản lý tài khoản dự thi.</p></div>
         <div className="heading-count"><strong>{students.length}</strong><span>sinh viên</span></div>
       </section>
-      <section className="panel create-panel">
+      <section className="panel create-panel student-create-panel">
         <div className="panel-title">
           <div className="section-icon blue"><LuUserRoundPlus aria-hidden="true" /></div>
-          <div><h2>{editedStudent ? 'Sửa tài khoản sinh viên' : 'Cấp tài khoản sinh viên'}</h2><p className="muted">{editedStudent ? 'Cập nhật thông tin hoặc đặt mật khẩu mới.' : 'Tạo thông tin đăng nhập cho sinh viên.'}</p></div>
+          <div><h2>{editedStudent ? 'Sửa tài khoản sinh viên' : 'Cấp tài khoản sinh viên'}</h2></div>
         </div>
         <form key={editedStudent?.id ?? 'new'} className="form-grid student-form" onSubmit={(event) => void save(event)}>
           <label>Tài khoản trường<input name="username" required maxLength={100} pattern="[^\s]+" defaultValue={editedStudent?.username ?? ''} placeholder="VD: sv240123" autoComplete="off" /></label>
@@ -77,19 +86,17 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
           </div>
         </form>
       </section>
-      <section className="panel directory-panel">
-        <div className="section-heading directory-heading">
-          <div><h2>Danh sách sinh viên</h2><p className="muted">Tài khoản có thể liên kết với thí sinh trong ca thi.</p></div>
+      <section className="panel directory-panel student-directory-panel">
+        <div className="student-directory-toolbar">
+          <h2>Danh sách sinh viên</h2>
           <div className="student-directory-tools">
-            {query ? <span className="student-match-count">{matched.length} / {students.length}</span> : null}
-            <label className="student-search"><LuSearch aria-hidden="true" /><input type="search" aria-label="Tìm sinh viên" placeholder="Tìm tên hoặc tài khoản" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+            <label className="student-search"><LuSearch aria-hidden="true" /><input type="search" aria-label="Tìm sinh viên" placeholder="Tìm tên hoặc tài khoản" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
           </div>
         </div>
         {matched.length ? (
-          <div className="student-table-wrap">
-            <table className="student-table">
+          <DataTable className="student-account-table" ariaLabel="Danh sách sinh viên">
               <thead><tr><th>Tài khoản</th><th>Họ và tên</th><th>Email</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-              <tbody>{matched.map((student) => (
+              <tbody>{visibleStudents.map((student) => (
                 <tr key={student.id}>
                   <td className="student-table-username">{student.username || '—'}</td>
                   <td className="student-table-name">{student.fullName}</td>
@@ -103,11 +110,11 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
                   </div></td>
                 </tr>
               ))}</tbody>
-            </table>
-          </div>
+          </DataTable>
         ) : (
           <div className="empty-state directory-empty student-empty"><LuUsers aria-hidden="true" /><strong>{students.length ? 'Không tìm thấy sinh viên' : 'Chưa có tài khoản sinh viên'}</strong><p>{students.length ? 'Thử tìm bằng tên, email hoặc tài khoản trường.' : 'Tạo tài khoản đầu tiên bằng biểu mẫu phía trên.'}</p></div>
         )}
+        {matched.length ? <div className="session-table-pagination"><span className="session-pagination-summary">Hiển thị <strong>{(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, matched.length)}</strong> trong <strong>{matched.length}</strong> sinh viên</span><div className="session-pagination-controls"><button type="button" disabled={currentPage <= 1} aria-label="Trang trước" onClick={() => setPage(currentPage - 1)}>Trước</button><span>Trang <strong>{currentPage}</strong> / {pageCount}</span><button type="button" disabled={currentPage >= pageCount} aria-label="Trang sau" onClick={() => setPage(currentPage + 1)}>Sau</button></div><label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1); }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label></div> : null}
       </section>
     </>
   );
