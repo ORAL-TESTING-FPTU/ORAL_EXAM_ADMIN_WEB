@@ -153,6 +153,8 @@ export default function AdminDashboard() {
   const [busy, setBusy] = useState(false);
   const [previewingExam, setPreviewingExam] = useState(false);
   const [examSourcePreview, setExamSourcePreview] = useState<ExamSourcePreview | null>(null);
+  const [createStep, setCreateStep] = useState(0);
+  const [createStepDirection, setCreateStepDirection] = useState<'forward' | 'backward'>('forward');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -341,6 +343,11 @@ export default function AdminDashboard() {
   async function createSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    if (createStep < 2) {
+      if (validateCreateStep(form, createStep)) goToCreateStep(createStep + 1);
+      return;
+    }
+    if (!validateCreateStep(form, createStep)) return;
     const data = new FormData(form);
     const startsAt = new Date(String(data.get('startsAt'))).toISOString();
     const endsAt = new Date(String(data.get('endsAt'))).toISOString();
@@ -351,7 +358,21 @@ export default function AdminDashboard() {
       lateUploadGraceSeconds: Number(data.get('lateUploadGraceSeconds') ?? 0),
       ...(formSourceId ? { formSourceId } : {}),
     }) }), 'Đã tạo ca thi ở trạng thái Nháp.');
-    if (created) { form.reset(); setActiveTab('sessions'); }
+    if (created) { form.reset(); setCreateStep(0); setExamSourcePreview(null); setActiveTab('sessions'); }
+  }
+
+  function validateCreateStep(form: HTMLFormElement, step: number) {
+    const group = form.querySelector<HTMLElement>(`[data-create-step="${step}"]`);
+    const inputs = Array.from(group?.querySelectorAll<HTMLInputElement>('input') ?? []);
+    const invalid = inputs.find((input) => !input.checkValidity());
+    if (invalid) { invalid.reportValidity(); return false; }
+    return true;
+  }
+
+  function goToCreateStep(step: number) {
+    setCreateStepDirection(step > createStep ? 'forward' : 'backward');
+    setError('');
+    setCreateStep(step);
   }
 
   async function previewExamSource(form: HTMLFormElement | null) {
@@ -513,22 +534,27 @@ export default function AdminDashboard() {
     submissions: { label: 'Bài làm', description: 'Tra cứu câu trả lời và kết quả chấm của thí sinh.' },
     'recording-ops': { label: 'Vận hành audio', description: 'Theo dõi và xử lý queue xác minh bản ghi.' },
   };
-  const navSections: WorkspaceSidebarSection[] = [
-    { label: 'ĐIỀU HÀNH', items: [
+  const navSections: WorkspaceSidebarSection[] = user.role === 'COUNCIL'
+    ? [
+      { label: 'GIÁM THỊ', items: [
+        { id: 'overview', label: 'Tổng quan', icon: LuLayoutDashboard },
+        { id: 'sessions', label: 'Ca thi', icon: LuCalendarDays },
+      ] },
+      { label: 'HỘI ĐỒNG', items: [
+        { id: 'create-session', label: 'Tạo ca thi', icon: LuCalendarCheck2 },
+        { id: 'proctors', label: 'Giám thị', icon: LuUserRoundPlus },
+        { id: 'students', label: 'Sinh viên', icon: LuUsers },
+        { id: 'submissions', label: 'Bài làm', icon: LuClipboardList },
+      ] },
+      { label: 'HỆ THỐNG', items: [
+        { id: 'activity', label: 'Nhật ký thi', icon: LuHistory },
+        { id: 'recording-ops', label: 'Vận hành audio', icon: LuActivity },
+      ] },
+    ]
+    : [{ label: 'GIÁM THỊ', items: [
       { id: 'overview', label: 'Tổng quan', icon: LuLayoutDashboard },
       { id: 'sessions', label: 'Ca thi', icon: LuCalendarDays },
-    ] },
-  ];
-  if (user.role === 'COUNCIL') {
-    navSections[0].items.push({ id: 'submissions', label: 'Bài làm', icon: LuClipboardList });
-    navSections.push({ label: 'QUẢN TRỊ', items: [
-      { id: 'create-session', label: 'Tạo ca thi', icon: LuCalendarCheck2 },
-      { id: 'proctors', label: 'Giám thị', icon: LuUserRoundPlus },
-      { id: 'students', label: 'Sinh viên', icon: LuUsers },
-      { id: 'activity', label: 'Nhật ký thi', icon: LuHistory },
-      { id: 'recording-ops', label: 'Vận hành audio', icon: LuActivity },
-    ] });
-  }
+    ] }];
   const scheduledSessions = sessions
     .filter((item) => item.status === 'SCHEDULED')
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
@@ -666,7 +692,7 @@ export default function AdminDashboard() {
             <>
               <section className="page-heading session-page-heading">
                 <div><p className="eyebrow">ĐIỀU HÀNH KỲ THI</p><h1>{sessionDetailOpen ? 'Chi tiết ca thi' : 'Ca thi'}</h1><p className="muted">{sessionDetailOpen && selected ? `${selected.name} · ${selected.code} · ${selected.subject}` : tabMeta.sessions.description}</p></div>
-                <div className="heading-actions">{sessionDetailOpen ? <button className="button secondary" type="button" onClick={() => setSessionDetailOpen(false)}><LuArrowLeft aria-hidden="true" />Quay lại danh sách</button> : <><div className="heading-count"><strong>{sessions.length}</strong><span>ca thi</span></div>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</>}</div>
+                <div className="heading-actions">{sessionDetailOpen ? <button className="button secondary" type="button" onClick={() => setSessionDetailOpen(false)}><LuArrowLeft aria-hidden="true" />Quay lại danh sách</button> : <><div className="heading-count session-total"><strong>{sessions.length}</strong><span>ca thi</span></div>{user.role === 'COUNCIL' ? <button className="button primary" type="button" onClick={() => setActiveTab('create-session')}><LuPlus aria-hidden="true" />Tạo ca thi</button> : null}</>}</div>
               </section>
               {!sessionDetailOpen ? <>
               <div className="section-heading session-section-heading"><div><h2>Danh sách ca</h2><p className="muted">Chọn mã ca để mở chi tiết và thao tác.</p></div><div className="session-heading-tools"><div className="status-legend"><span><i className="dot green" /> Đã lên lịch</span><span><i className="dot amber" /> Đang thi</span></div></div></div>
@@ -798,24 +824,39 @@ export default function AdminDashboard() {
               <section className="page-heading"><div><p className="eyebrow">QUẢN TRỊ KỲ THI</p><h1>Tạo ca thi</h1><p className="muted">{tabMeta['create-session'].description}</p></div></section>
               <div className="create-session-layout">
                 <section className="panel create-panel session-create-panel">
-                  <form className="session-create-form" onSubmit={(event) => void createSession(event)}>
-                    <section className="session-create-group">
+                  <ol className="session-stepper" aria-label="Tiến độ tạo ca thi">
+                    {[
+                      { title: 'Thông tin', detail: 'Kỳ thi và môn thi' },
+                      { title: 'Đề thi', detail: 'Mã đề và nguồn đề' },
+                      { title: 'Thời gian', detail: 'Lịch tổ chức' },
+                    ].map((step, index) => <li key={step.title} className={index === createStep ? 'current' : index < createStep ? 'completed' : ''} aria-current={index === createStep ? 'step' : undefined}>
+                      <button type="button" disabled={index > createStep} onClick={() => goToCreateStep(index)} aria-label={`Bước ${index + 1}: ${step.title}`}>
+                        <span className="session-step-marker">{index < createStep ? <LuCheck aria-hidden="true" /> : `0${index + 1}`}</span>
+                        <span className="session-step-copy"><strong>{step.title}</strong><small>{step.detail}</small></span>
+                      </button>
+                      {index < 2 && <span className="session-step-connector" aria-hidden="true"><span style={{ transform: `scaleX(${index < createStep ? 1 : 0})` }} /></span>}
+                    </li>)}
+                  </ol>
+                  <form className="session-create-form" noValidate onSubmit={(event) => void createSession(event)}>
+                    <section className="session-create-group" data-create-step="0" data-direction={createStepDirection} hidden={createStep !== 0}>
                       <h3>Nhận diện kỳ thi</h3>
                       <div className="session-create-fields session-create-fields-three">
                         <label>Mã ca<input name="code" required minLength={2} placeholder="VD: speaking-01" /></label>
                         <label>Tên kỳ thi<input name="name" required minLength={2} placeholder="Kỳ thi học kỳ 1" /></label>
                         <label>Môn thi<input name="subject" required placeholder="Tiếng Anh" /></label>
                       </div>
+                      <p className="session-step-hint"><LuCircleCheck aria-hidden="true" /><span><strong>Thông tin nhận diện</strong> sẽ xuất hiện trong danh sách ca thi để hội đồng và giám thị dễ tìm.</span></p>
                     </section>
-                    <section className="session-create-group">
+                    <section className="session-create-group" data-create-step="1" data-direction={createStepDirection} hidden={createStep !== 1}>
                       <h3>Đề thi</h3>
                       <div className="session-create-fields session-create-fields-two">
                         <label>Mã đề<input name="examCode" required placeholder="VD: SPEAKING-A" /></label>
                         <label className="session-source-label">ID nguồn đề (UUID, tùy chọn)<span className="session-source-control"><input name="formSourceId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" maxLength={36} onChange={() => setExamSourcePreview(null)} /><button className="button secondary" type="button" disabled={previewingExam} onClick={(event) => void previewExamSource(event.currentTarget.form)}><LuDownload aria-hidden="true" />{previewingExam ? 'Đang tải thử' : 'Tải thử đề'}</button></span></label>
                       </div>
                       {examSourcePreview ? <div className="exam-source-preview" role="status" aria-live="polite"><span className="exam-source-preview-icon"><LuCheck aria-hidden="true" /></span><div className="exam-source-preview-copy"><strong>{examSourcePreview.title}</strong><span>{examSourcePreview.courseCode} · Form {examSourcePreview.formNo} · Revision {examSourcePreview.revisionNo}</span><small>{examSourcePreview.partCount} phần · {examSourcePreview.sectionCount} mục · {examSourcePreview.itemCount} câu · {examSourcePreview.totalMinutes} phút · {examSourcePreview.totalPoints} điểm</small></div><span className="exam-source-preview-valid">Đề hợp lệ</span></div> : null}
+                      <p className="session-step-hint"><LuCircleCheck aria-hidden="true" /><span><strong>Nạp đề từ kho là tùy chọn.</strong> Bạn có thể nhập mã đề trước rồi bổ sung nguồn đề sau.</span></p>
                     </section>
-                    <section className="session-create-group">
+                    <section className="session-create-group" data-create-step="2" data-direction={createStepDirection} hidden={createStep !== 2}>
                       <h3>Thời gian tổ chức <span className="session-field-hint">Kết thúc sau thời điểm bắt đầu</span></h3>
                       <div className="session-create-fields session-create-fields-two session-create-dates">
                         <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(Date.now() + 86400000))} /></label>
@@ -823,14 +864,30 @@ export default function AdminDashboard() {
 
                         <label>Gia h&#7841;n t&#7843;i audio (gi&#226;y)<input name="lateUploadGraceSeconds" type="number" min={0} max={3600} step={30} defaultValue={0} /><small>M&#225;y ch&#7911; gi&#7899;i h&#7841;n t&#7889;i &#273;a b&#7857;ng 10% th&#7901;i l&#432;&#7907;ng ca thi.</small></label>
                       </div>
+                      <p className="session-step-hint"><LuCircleCheck aria-hidden="true" /><span><strong>Sau khi tạo, ca ở trạng thái Nháp.</strong> Bạn vẫn có thể thêm thí sinh và phân công giám thị trước khi lên lịch.</span></p>
                     </section>
-                    <footer className="session-create-footer"><button className="button primary" disabled={busy || previewingExam}><LuPlus aria-hidden="true" />Tạo ca thi</button></footer>
+                    <footer className="session-create-footer">
+                      <div className="session-create-footer-start">{createStep > 0 ? <button className="button secondary" type="button" onClick={() => goToCreateStep(createStep - 1)}><LuArrowLeft aria-hidden="true" />Quay lại</button> : <span className="session-step-count">Bước {createStep + 1} / 3</span>}</div>
+                      {createStep < 2
+                        ? <button className="button primary" type="button" onClick={(event) => { const form = event.currentTarget.form; if (form && validateCreateStep(form, createStep)) goToCreateStep(createStep + 1); }}>Tiếp tục<LuArrowRight aria-hidden="true" /></button>
+                        : <button className="button primary" type="submit" disabled={busy || previewingExam}>{busy ? 'Đang tạo ca…' : <><LuPlus aria-hidden="true" />Tạo ca thi</>}</button>}
+                    </footer>
                   </form>
                 </section>
                 <aside className="session-create-aside">
                   <div className="session-aside-top"><span className="session-aside-mark"><LuCalendarCheck2 aria-hidden="true" /></span><span>QUY TRÌNH TẠO CA</span></div>
                   <h2>Sẵn sàng cho kỳ thi mới?</h2>
                   <p className="session-aside-intro">Ca thi được tạo ở trạng thái nháp để bạn hoàn thiện các bước chuẩn bị trước khi lên lịch.</p>
+                  <div className="session-aside-progress" aria-live="polite">
+                    <div className="session-aside-progress-label"><span>BƯỚC {createStep + 1} / 3</span><span>{Math.round(((createStep + 1) / 3) * 100)}%</span></div>
+                    <strong>{['Thông tin kỳ thi', 'Chọn đề thi', 'Thiết lập lịch'][createStep]}</strong>
+                    <p>{[
+                      'Kiểm tra mã ca, tên kỳ thi và môn để đội ngũ nhận đúng ca.',
+                      'Mã nguồn đề là tùy chọn; tải thử nếu bạn muốn ghim bản đề đã duyệt.',
+                      'Kiểm tra giờ bắt đầu và kết thúc. Ca vẫn ở trạng thái Nháp sau khi tạo.',
+                    ][createStep]}</p>
+                    <div className="session-aside-progress-track"><span style={{ width: `${((createStep + 1) / 3) * 100}%` }} /></div>
+                  </div>
                   <ol className="session-next-steps">
                     <li><span>01</span><div><strong>Nạp đề đã duyệt</strong><small>Dùng ID nguồn đề để lấy đúng phiên bản từ kho.</small></div></li>
                     <li><span>02</span><div><strong>Thêm sinh viên</strong><small>Chọn tài khoản dự thi trong trang chi tiết ca.</small></div></li>

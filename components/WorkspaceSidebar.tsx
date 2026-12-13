@@ -1,7 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import { LuLogOut } from 'react-icons/lu';
+import { useEffect, useState } from 'react';
+import { LuChevronDown, LuLogOut } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 
 export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'proctors' | 'students' | 'activity' | 'submissions' | 'recording-ops';
@@ -32,6 +33,11 @@ export default function WorkspaceSidebar({
   onNavigate,
   onLogout,
 }: WorkspaceSidebarProps) {
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const activeSection = sections.find((section) => section.items.some((item) => item.id === activeTab))?.label;
+  useEffect(() => {
+    if (activeSection) setCollapsedSections((current) => current[activeSection] ? { ...current, [activeSection]: false } : current);
+  }, [activeTab, activeSection]);
   const roleLabel = user.role === 'COUNCIL'
     ? 'Hội đồng'
     : user.role === 'PROCTOR'
@@ -50,9 +56,23 @@ export default function WorkspaceSidebar({
       />
 
       <nav className="sidebar-navigation" aria-label="Điều hướng chính">
-        {sections.map((section) => (
+        {sections.map((section, index) => {
+          const isCollapsed = Boolean(collapsedSections[section.label]);
+          const itemsId = `sidebar-section-items-${index}`;
+          return (
           <div className="sidebar-nav-section" key={section.label}>
-            <div className="nav-label">{section.label}</div>
+            <button
+              type="button"
+              className="nav-section-toggle"
+              aria-expanded={!isCollapsed}
+              aria-controls={itemsId}
+              aria-label={`${isCollapsed ? 'Mở' : 'Thu gọn'} nhóm ${section.label.toLocaleLowerCase()}`}
+              onClick={() => setCollapsedSections((current) => ({ ...current, [section.label]: !current[section.label] }))}
+            >
+              <span className="nav-label">{section.label}</span>
+              <LuChevronDown className={`nav-section-chevron${isCollapsed ? ' collapsed' : ''}`} aria-hidden="true" />
+            </button>
+            <div className="sidebar-nav-section-items" id={itemsId} hidden={isCollapsed}>
             {section.items.map(({ id, label, icon: Icon }) => {
               const isActive = activeTab === id;
               return (
@@ -70,8 +90,10 @@ export default function WorkspaceSidebar({
                 </button>
               );
             })}
+            </div>
           </div>
-        ))}
+          );
+        })}
       </nav>
 
       <div className="sidebar-bottom">
