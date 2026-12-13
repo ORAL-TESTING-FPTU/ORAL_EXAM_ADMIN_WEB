@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LuDownload, LuHeadphones, LuRefreshCw, LuSearch } from 'react-icons/lu';
+import { LuChevronDown, LuDownload, LuHeadphones, LuRefreshCw, LuSearch } from 'react-icons/lu';
+import DropdownSelect from '@/components/DropdownSelect';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 
@@ -63,6 +64,7 @@ export default function SessionRecordingManager({ sessionId }: { sessionId: stri
   const [activeRecordingId, setActiveRecordingId] = useState('');
   const [loadingRecordingId, setLoadingRecordingId] = useState('');
   const [audioUrls, setAudioUrls] = useState<Record<string, string>>({});
+  const [expandedCandidates, setExpandedCandidates] = useState<Record<string, boolean>>({});
   const audioUrlsRef = useRef<Record<string, string>>({});
 
   useEffect(() => () => {
@@ -182,18 +184,39 @@ export default function SessionRecordingManager({ sessionId }: { sessionId: stri
     </div>
 
     <label className="recording-search"><LuSearch aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm sinh viên theo tên hoặc MSSV" /></label>
-    <select className="recording-status-filter" aria-label="Lọc trạng thái bản ghi" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
-      <option value="all">Tất cả bản ghi</option>
-      <option value="late">Nộp trễ</option>
-      <option value="missing">Thiếu file</option>
-    </select>
+    <DropdownSelect
+      className="recording-status-filter"
+      ariaLabel="Lọc trạng thái bản ghi"
+      value={statusFilter}
+      onChange={(value) => setStatusFilter(value as typeof statusFilter)}
+      placeholder="Tất cả bản ghi"
+      options={[
+        { value: 'all', label: 'Tất cả bản ghi' },
+        { value: 'late', label: 'Nộp trễ' },
+        { value: 'missing', label: 'Thiếu file' },
+      ]}
+    />
     {error ? <div className="recording-error" role="alert">{error}</div> : null}
     {loading ? <div className="recording-empty">Đang tải danh sách bản ghi…</div>
-      : visibleCandidates.length ? <div className="recording-candidates">{visibleCandidates.map((candidate) => <article className="recording-candidate" key={candidate.id}>
-        <header className="recording-candidate-head">
+      : visibleCandidates.length ? <div className="recording-candidates">{visibleCandidates.map((candidate) => {
+        const isExpanded = Boolean(expandedCandidates[candidate.id]);
+        const panelId = `recordings-candidate-${sessionId}-${candidate.id}`;
+        return <article className="recording-candidate" key={candidate.id}>
+        <button
+          className={`recording-candidate-head recording-candidate-toggle${isExpanded ? ' expanded' : ''}`}
+          type="button"
+          aria-expanded={isExpanded}
+          aria-controls={panelId}
+          onClick={() => {
+            setExpandedCandidates((current) => ({ ...current, [candidate.id]: !current[candidate.id] }));
+            if (isExpanded && candidate.recordings.some((recording) => recording.id === activeRecordingId)) setActiveRecordingId('');
+          }}
+        >
           <div><strong>{candidate.fullName}</strong><span>{candidate.studentUsername ?? candidate.candidateRef} · {candidate.candidateRef}</span></div>
           <span className="recording-candidate-count">{candidate.recordings.length} bản ghi</span>
-        </header>
+          <LuChevronDown className="recording-candidate-chevron" aria-hidden="true" />
+        </button>
+        <div className="recording-candidate-body" id={panelId} hidden={!isExpanded}>
         {candidate.recordings.length ? <div className="recording-list">{candidate.recordings.map((recording, index) => <div className="recording-row" key={recording.id}>
           <div className="recording-row-main">
             <span className="recording-order">{String(index + 1).padStart(2, '0')}</span>
@@ -213,7 +236,8 @@ export default function SessionRecordingManager({ sessionId }: { sessionId: stri
           </div>
           {activeRecordingId === recording.id && audioUrls[recording.id] ? <div className="recording-player"><audio controls autoPlay preload="metadata" src={audioUrls[recording.id]}>Trình duyệt không hỗ trợ phát audio.</audio></div> : null}
         </div>)}</div> : <div className="recording-candidate-empty">Sinh viên này chưa có bản ghi audio trong ca.</div>}
-      </article>)}</div>
+        </div>
+      </article>})}</div>
         : <div className="recording-empty"><LuHeadphones aria-hidden="true" /><strong>Không có thí sinh phù hợp</strong><span>Thử từ khóa tên hoặc mã sinh viên khác.</span></div>}
   </section>;
 }

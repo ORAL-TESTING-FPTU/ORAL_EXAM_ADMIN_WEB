@@ -17,6 +17,13 @@
 .nav-label{margin-top:18px}
 
 /* Workspace navigation and tab surfaces */
+*{scrollbar-width:thin;scrollbar-color:#bdcbc2 transparent}
+*::-webkit-scrollbar{width:7px;height:7px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:999px;background-color:#bdcbc2;background-clip:padding-box}
+*::-webkit-scrollbar-thumb:hover{background-color:#91a99b}
+*::-webkit-scrollbar-button{display:none;width:0;height:0}
+*::-webkit-scrollbar-corner{background:transparent}
 .sidebar{position:sticky;top:0;height:100vh;height:100dvh;align-self:flex-start}
 .sidebar{z-index:30}
 .topbar{position:sticky;top:0;z-index:20}
@@ -862,6 +869,7 @@
 /* Council exam activity page */
 .activity-page-heading{align-items:center}
 .activity-total{display:grid;justify-items:end;gap:3px;padding:10px 14px;border:1px solid #dfe9e3;border-radius:10px;background:#fff}
+.submission-page-heading .activity-total{justify-items:center;min-width:64px;text-align:center}
 .activity-total strong{color:#20382e;font:700 20px/1 Manrope,sans-serif}
 .activity-total span{color:#74847b;font-size:10px}
 .activity-toolbar{display:grid;grid-template-columns:minmax(240px,1fr) minmax(190px,.65fr) minmax(190px,.65fr) auto;align-items:center;gap:10px;margin:18px 0 12px}
@@ -909,7 +917,8 @@
 .recording-summary > div { display: flex; min-height: 58px; align-items: center; gap: 8px; padding: 10px 13px; border: 1px solid #e5ece7; border-radius: 9px; background: #fbfcfb; color: #74847b; font-size: 10px; }
 .recording-summary strong { margin-left: auto; color: #263d32; font: 700 18px Manrope,sans-serif; font-variant-numeric: tabular-nums; }
 .recording-search { display: flex; height: 38px; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid #dce5df; border-radius: 8px; background: #fff; color: #82948a; }
-.recording-status-filter { min-height: 38px; padding: 0 10px; border: 1px solid #dce5df; border-radius: 8px; background: #fff; color: #263b31; font-size: 11px; }
+.recording-status-filter { width: 100%; }
+.recording-status-filter .dropdown-select-trigger { height: 38px; font-size: 11px; }
 .recording-search:focus-within { border-color: #79a995; box-shadow: 0 0 0 3px #e7f2ec; }
 .recording-search svg { width: 15px; height: 15px; flex: 0 0 15px; }
 .recording-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #263b31; font-size: 11px; box-shadow: none; }
@@ -917,6 +926,12 @@
 .recording-candidates { display: grid; gap: 10px; }
 .recording-candidate { overflow: hidden; border: 1px solid #e3ebe5; border-radius: 9px; background: #fff; }
 .recording-candidate-head { display: flex; min-height: 53px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; border-bottom: 1px solid #edf1ee; background: #fafcfb; }
+.recording-candidate-toggle { width: 100%; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.recording-candidate-toggle:not(.expanded) { border-bottom: 0; }
+.recording-candidate-chevron { width: 15px; height: 15px; flex: 0 0 15px; color: #7d9186; transition: transform 150ms ease-out; }
+.recording-candidate-toggle.expanded .recording-candidate-chevron { transform: rotate(180deg); }
+.recording-candidate-toggle:focus-visible { outline: 2px solid #5b9b8a; outline-offset: -2px; }
+.recording-candidate-body[hidden] { display: none; }
 .recording-candidate-head > div { display: grid; gap: 3px; min-width: 0; }
 .recording-candidate-head strong { overflow: hidden; color: #31483d; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .recording-candidate-head span { color: #809087; font-size: 9px; }

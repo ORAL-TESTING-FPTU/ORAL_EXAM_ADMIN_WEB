@@ -66,8 +66,8 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
         </div>
         <form key={editedStudent?.id ?? 'new'} className="form-grid student-form" onSubmit={(event) => void save(event)}>
           <label>Tài khoản trường<input name="username" required maxLength={100} pattern="[^\s]+" defaultValue={editedStudent?.username ?? ''} placeholder="VD: sv240123" autoComplete="off" /></label>
-          <label>Họ và tên<input name="fullName" required minLength={2} maxLength={160} defaultValue={editedStudent?.fullName ?? ''} /></label>
-          <label>Email liên hệ (tùy chọn)<input name="email" type="email" maxLength={254} defaultValue={editedStudent?.email ?? ''} /></label>
+          <label>Họ và tên<input name="fullName" required minLength={2} maxLength={160} defaultValue={editedStudent?.fullName ?? ''} placeholder="VD: Nguyễn Văn A" /></label>
+          <label>Email liên hệ (tùy chọn)<input name="email" type="email" maxLength={254} defaultValue={editedStudent?.email ?? ''} placeholder="VD: sv240123@fpt.edu.vn" /></label>
           <label>{editedStudent ? 'Mật khẩu mới (tùy chọn)' : 'Mật khẩu'}<input name="password" type="password" required={!editedStudent} minLength={12} maxLength={256} autoComplete="new-password" placeholder={editedStudent ? 'Để trống để giữ mật khẩu hiện tại' : 'Ít nhất 12 ký tự'} /></label>
           <div className="form-end student-actions">
             {editedStudent ? <button className="button secondary" type="button" disabled={busy} onClick={() => setEditedId(null)}>Hủy sửa</button> : null}
