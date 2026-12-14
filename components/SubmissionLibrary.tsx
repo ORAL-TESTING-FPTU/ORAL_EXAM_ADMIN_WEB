@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { LuCheck, LuClipboardList, LuDownload, LuHeadphones, LuRefreshCw, LuSearch, LuX } from 'react-icons/lu';
 import DropdownSelect from '@/components/DropdownSelect';
 import DataTable from '@/components/DataTable';
@@ -293,7 +294,7 @@ export default function SubmissionLibrary({ sessions }: { sessions: SessionOptio
       </> : <div className="activity-empty"><LuClipboardList aria-hidden="true" /><strong>{error ? 'Không thể tải bài làm' : 'Chưa có bài làm phù hợp'}</strong><span>{error ? 'Kiểm tra backend rồi chọn Làm mới.' : 'Các bài làm phát sinh trong ca thi sẽ xuất hiện tại đây.'}</span></div>}
     </section>
 
-    {selectedId ? <div className="submission-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingQuestionId && !completingGrade) setSelectedId(''); }}>
+    {selectedId && typeof document !== 'undefined' ? createPortal(<div className="submission-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingQuestionId && !completingGrade) setSelectedId(''); }}>
       <section className="submission-drawer" role="dialog" aria-modal="true" aria-label="Chi tiết bài làm">
         <header className="submission-drawer-head"><div><p className="eyebrow">CHI TIẾT BÀI LÀM</p><h2>{detail?.submission.candidate.fullName ?? (detailLoading ? 'Đang tải bài làm…' : 'Bài làm')}</h2>{detail ? <p>{detail.submission.candidate.studentUsername ?? detail.submission.candidate.candidateRef} · {detail.submission.session.code} · {detail.submission.session.name}</p> : null}</div><button className="icon-button" type="button" aria-label="Đóng chi tiết" onClick={() => setSelectedId('')}><LuX aria-hidden="true" /></button></header>
         {detailError ? <div className="activity-error submission-detail-error" role="alert">{detailError}</div> : null}
@@ -321,6 +322,6 @@ export default function SubmissionLibrary({ sessions }: { sessions: SessionOptio
           {detail.gradeEvents.length ? <section className="grading-history"><h3>Lịch sử chấm</h3>{detail.gradeEvents.map((event) => <div className="grading-history-row" key={event.id}><span>{event.action === 'GRADE_COMPLETED' ? 'Hoàn tất chấm' : `Cập nhật câu ${event.questionId ? detail.exam.parts.flatMap((part) => part.sections.flatMap((section) => section.items)).find((question) => question.sourceId === event.questionId)?.itemNo ?? '—' : '—'}`}{event.action === 'QUESTION_GRADED' ? <small className="grading-history-diff">{event.beforeValue?.points === undefined ? '—' : String(event.beforeValue.points)} → {String(event.afterValue.points)} điểm</small> : <small className="grading-history-diff">{String(event.afterValue.totalScore ?? 0)} / {String(event.afterValue.maxScore ?? 0)} điểm</small>}</span><small>{event.actorName} · {formatDate(event.createdAt)}</small></div>)}</section> : null}
         </> : null}
       </section>
-    </div> : null}
+    </div>, document.body) : null}
   </>;
 }
