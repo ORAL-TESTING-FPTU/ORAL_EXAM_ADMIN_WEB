@@ -5,6 +5,8 @@ import { FormEvent, useState } from 'react';
 import { LuCircleAlert, LuLockKeyhole, LuMail, LuZap } from 'react-icons/lu';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
+const showDevLogin = process.env.NODE_ENV === 'development'
+  && (API.includes('localhost') || API.includes('127.0.0.1') || API.includes('[::1]'));
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -46,7 +48,7 @@ export default function LoginPage() {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       if (!response.ok) {
         throw new Error(response.status === 401 ? 'Email hoặc mật khẩu chưa chính xác.' : `Không thể đăng nhập (HTTP ${response.status}).`);
@@ -89,18 +91,18 @@ export default function LoginPage() {
             <label>Email
               <span className="login-input">
                 <LuMail aria-hidden="true" size={15} />
-                <input autoComplete="username" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="ten@donvi.edu.vn" />
+                <input name="email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="ten@donvi.edu.vn" />
               </span>
             </label>
             <label>Mật khẩu
               <span className="login-input">
                 <LuLockKeyhole aria-hidden="true" size={15} />
-                <input autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Nhập mật khẩu" />
+                <input name="password" autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Nhập mật khẩu" />
               </span>
             </label>
             {error ? <div className="login-error" role="alert"><LuCircleAlert aria-hidden="true" size={17} /><p>{error}</p></div> : null}
             <button className="button primary full" disabled={busy}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
-            {process.env.NODE_ENV === 'development' ? <div className="dev-login-group" aria-label="Đăng nhập nhanh theo vai trò">
+            {showDevLogin ? <div className="dev-login-group" aria-label="Đăng nhập nhanh theo vai trò">
               <p>Đăng nhập nhanh (Dev)</p>
               {(['ADMIN', 'COUNCIL', 'PROCTOR'] as const).map((role) => (
                 <button className="button dev-login full" key={role} type="button" disabled={busy} onClick={() => void quickLogin(role)}>
