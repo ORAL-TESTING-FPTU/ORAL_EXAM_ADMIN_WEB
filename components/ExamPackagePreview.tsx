@@ -45,6 +45,9 @@ export type ExamPackagePreviewData = {
           skillTag: string;
           questionType?: string | null;
           questionFormatCode?: string | null;
+          questionFormatVersion?: number | null;
+          questionFormatSnapshot?: Record<string, unknown> | null;
+          componentData?: Record<string, string> | null;
           responseMode: string;
           promptText: string | null;
           imageUrl?: string | null;

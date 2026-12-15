@@ -40,6 +40,7 @@ import DataTable from '@/components/DataTable';
 import SessionRecordingManager from '@/components/SessionRecordingManager';
 import SubmissionLibrary from '@/components/SubmissionLibrary';
 import RecordingOperations from '@/components/RecordingOperations';
+import SystemAdminConsole from '@/components/SystemAdminConsole';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type User = { id: string; email: string; fullName: string; role: 'ADMIN' | 'COUNCIL' | 'PROCTOR'; isActive?: boolean; createdAt?: string };
@@ -232,6 +233,12 @@ export default function AdminDashboard() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!user || user.role === 'ADMIN' || activeTab !== 'students') return;
+    setActiveTab(canOperateExams(user.role) ? 'sessions' : 'overview');
+    setSessionDetailOpen(false);
+  }, [activeTab, user]);
 
   const loadActivity = useCallback(async () => {
     if (!canOperateExams(user?.role)) return;
@@ -428,12 +435,14 @@ export default function AdminDashboard() {
     const formSourceId = String(form ? new FormData(form).get('formSourceId') ?? '' : '').trim();
     if (!formSourceId) {
       setExamSourcePreview(null);
-      setError('Nhập ID nguồn đề (UUID) trước khi thử tải.');
+      setError('Nhập mã nguồn đề trước khi thử tải.');
       return;
     }
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(formSourceId)) {
+    const isLegacyUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(formSourceId);
+    const isReadableSourceId = /^[A-Z0-9][A-Z0-9-]{0,19}-F(?:0[1-9]|[1-9][0-9])$/.test(formSourceId);
+    if (!isLegacyUuid && !isReadableSourceId) {
       setExamSourcePreview(null);
-      setError('ID nguồn đề phải đúng định dạng UUID.');
+      setError('Mã nguồn đề không hợp lệ. Dùng mã như PEN401-F04 hoặc UUID cũ.');
       return;
     }
     setPreviewingExam(true); setError(''); setNotice(''); setExamSourcePreview(null);
@@ -471,6 +480,7 @@ export default function AdminDashboard() {
   }
 
   function saveStudent(id: string | null, changes: StudentChanges) {
+    if (user?.role !== 'ADMIN') return Promise.resolve(false);
     return perform(
       () => request(id ? `/api/v1/students/${id}` : '/api/v1/students', {
         method: id ? 'PATCH' : 'POST',
@@ -481,6 +491,7 @@ export default function AdminDashboard() {
   }
 
   function setStudentActive(student: Student, isActive: boolean) {
+    if (user?.role !== 'ADMIN') return Promise.resolve(false);
     return perform(
       () => request(`/api/v1/students/${student.id}`, isActive
         ? { method: 'PATCH', body: JSON.stringify({ isActive }) }
@@ -622,10 +633,11 @@ export default function AdminDashboard() {
     sessions: { label: 'Ca thi', description: 'Theo dõi lịch, roster và tiến độ từng ca.' },
     'create-session': { label: 'Tạo ca thi', description: 'Lập ca thi mới và chuẩn bị thông tin ban đầu.' },
     proctors: { label: 'Tài khoản nhân sự', description: 'Tạo tài khoản Admin, Hội đồng và Giám thị.' },
-    students: { label: 'Sinh viên', description: 'Quản lý tài khoản sinh viên.' },
+    students: { label: 'Tài khoản sinh viên', description: 'Quản lý tài khoản dự thi.' },
     activity: { label: 'Nhật ký thi', description: 'Theo dõi các mốc thao tác trong bài thi của sinh viên.' },
     submissions: { label: 'Bài làm', description: 'Tra cứu câu trả lời và kết quả chấm của thí sinh.' },
     'recording-ops': { label: 'Vận hành audio', description: 'Theo dõi và xử lý queue xác minh bản ghi.' },
+    'system-admin': { label: 'Quản trị hệ thống', description: 'Sức khỏe dịch vụ, lưu trữ MinIO và tra cứu CSDL.' },
   };
   const normalizedStaffSearch = staffSearch.trim().toLocaleLowerCase('vi');
   const filteredStaffAccounts = staffAccounts.filter((account) =>
@@ -639,7 +651,6 @@ export default function AdminDashboard() {
       ] },
       { label: 'HỘI ĐỒNG', items: [
         { id: 'create-session', label: 'Tạo ca thi', icon: LuCalendarCheck2 },
-        { id: 'students', label: 'Sinh viên', icon: LuUsers },
         { id: 'submissions', label: 'Bài làm', icon: LuClipboardList },
       ] },
       { label: 'HỆ THỐNG', items: [
@@ -647,7 +658,9 @@ export default function AdminDashboard() {
         { id: 'recording-ops', label: 'Vận hành audio', icon: LuActivity },
       ] },
       ...(user.role === 'ADMIN' ? [{ label: 'QUẢN TRỊ HỆ THỐNG', items: [
+        { id: 'students' as const, label: 'Tài khoản sinh viên', icon: LuUsers },
         { id: 'proctors' as const, label: 'Tài khoản nhân sự', icon: LuUserRoundPlus },
+        { id: 'system-admin' as const, label: 'Sức khỏe hệ thống', icon: LuActivity },
       ] }] : []),
     ]
     : [{ label: 'GIÁM THỊ', items: [
@@ -685,7 +698,7 @@ export default function AdminDashboard() {
   });
   const weekPeak = Math.max(1, ...weekSchedule.map((day) => day.count));
   const activeTabMeta = tabMeta[activeTab];
-  const activeGroup = activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : 'Quản trị';
+  const activeGroup = activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : ['students', 'proctors', 'system-admin'].includes(activeTab) ? 'Quản trị hệ thống' : 'Quản trị';
 
   return (
     <main className="app-shell">
@@ -699,9 +712,6 @@ export default function AdminDashboard() {
       <section className="workspace">
         <header className="topbar">
           <div><span className="crumb">{activeGroup}</span><span className="crumb-sep">/</span><strong>{activeTabMeta.label}</strong></div>
-          <div className="top-actions">
-            <span className="role-chip">{roleLabel(user.role).toUpperCase()}</span>
-          </div>
         </header>
         {error || notice ? <div className="toast-stack">
           {error ? <div className="toast error" role="alert">
@@ -839,7 +849,7 @@ export default function AdminDashboard() {
                     <div className="edit-form-heading"><span><LuCalendarCheck2 aria-hidden="true" /></span><div><strong>Thông tin cấu hình</strong><small>Cập nhật thông tin và thời gian của ca thi.</small></div></div>
                     <div className="edit-form-fields">
                       <label>Mã ca<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
-                      <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>Mã đề<input name="examCode" required defaultValue={selected.examCode ?? ''} placeholder="VD: SPEAKING-A" /></label><label>ID nguồn đề (UUID)<input name="formSourceId" defaultValue={selected.formSourceId ?? ''} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" maxLength={36} /></label>
+                      <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>Mã đề<input name="examCode" required defaultValue={selected.examCode ?? ''} placeholder="VD: SPEAKING-A" /></label><label>Mã nguồn đề<input name="formSourceId" defaultValue={selected.formSourceId ?? ''} placeholder="VD: PEN401-F04 hoặc UUID cũ" maxLength={36} /></label>
                       <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.startsAt))} /></label><label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.endsAt))} /></label>
 
                       <label>Gia h&#7841;n t&#7843;i audio (gi&#226;y)<input name="lateUploadGraceSeconds" type="number" min={0} max={3600} step={30} defaultValue={selected.lateUploadGraceSeconds ?? 0} /><small>M&#225;y ch&#7911; gi&#7899;i h&#7841;n t&#7889;i &#273;a b&#7857;ng 10% th&#7901;i l&#432;&#7907;ng ca thi.</small></label>
@@ -959,7 +969,7 @@ export default function AdminDashboard() {
                       <h3>Đề thi</h3>
                       <div className="session-create-fields session-create-fields-two">
                         <label>Mã đề<input name="examCode" required placeholder="VD: SPEAKING-A" /></label>
-                        <label className="session-source-label">ID nguồn đề (UUID, tùy chọn)<span className="session-source-control"><input name="formSourceId" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" maxLength={36} onChange={() => setExamSourcePreview(null)} /><button className="button secondary" type="button" disabled={previewingExam} onClick={(event) => void previewExamSource(event.currentTarget.form)}><LuDownload aria-hidden="true" />{previewingExam ? 'Đang tải thử' : 'Tải thử đề'}</button></span></label>
+                        <label className="session-source-label">Mã nguồn đề (tùy chọn)<span className="session-source-control"><input name="formSourceId" placeholder="VD: PEN401-F04 hoặc UUID cũ" maxLength={36} onChange={() => setExamSourcePreview(null)} /><button className="button secondary" type="button" disabled={previewingExam} onClick={(event) => void previewExamSource(event.currentTarget.form)}><LuDownload aria-hidden="true" />{previewingExam ? 'Đang tải thử' : 'Tải thử đề'}</button></span></label>
                       </div>
                       {examSourcePreview ? <div className="exam-source-preview" role="status" aria-live="polite"><span className="exam-source-preview-icon"><LuCheck aria-hidden="true" /></span><div className="exam-source-preview-copy"><strong>{examSourcePreview.title}</strong><span>{examSourcePreview.courseCode} · Form {examSourcePreview.formNo} · Revision {examSourcePreview.revisionNo}</span><small>{examSourcePreview.partCount} phần · {examSourcePreview.sectionCount} mục · {examSourcePreview.itemCount} câu · {examSourcePreview.totalMinutes} phút · {examSourcePreview.totalPoints} điểm</small></div><span className="exam-source-preview-valid">Đề hợp lệ</span></div> : null}
                       <p className="session-step-hint"><LuCircleCheck aria-hidden="true" /><span><strong>Nạp đề từ kho là tùy chọn.</strong> Bạn có thể nhập mã đề trước rồi bổ sung nguồn đề sau.</span></p>
@@ -1007,7 +1017,7 @@ export default function AdminDashboard() {
             </>
           ) : null}
 
-          {activeTab === 'students' && canOperateExams(user.role) ? (
+          {activeTab === 'students' && user.role === 'ADMIN' ? (
             <StudentDirectory students={students} busy={busy} onSave={saveStudent} onSetActive={setStudentActive} />
           ) : null}
 
@@ -1052,6 +1062,8 @@ export default function AdminDashboard() {
           ) : null}
 
           {activeTab === 'recording-ops' && canOperateExams(user.role) ? <RecordingOperations /> : null}
+
+          {activeTab === 'system-admin' && user.role === 'ADMIN' ? <SystemAdminConsole /> : null}
 
           {activeTab === 'proctors' && user.role === 'ADMIN' ? (
             <>
