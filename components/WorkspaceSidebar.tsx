@@ -34,11 +34,9 @@ export default function WorkspaceSidebar({
   onLogout,
 }: WorkspaceSidebarProps) {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
-  const [mobileOpen, setMobileOpen] = useState(false);
   const activeSection = sections.find((section) => section.items.some((item) => item.id === activeTab))?.label;
   useEffect(() => {
     if (activeSection) setCollapsedSections((current) => current[activeSection] ? { ...current, [activeSection]: false } : current);
-    setMobileOpen(false);
   }, [activeTab, activeSection]);
   const roleLabel = user.role === 'ADMIN'
     ? 'Quản trị viên'
@@ -48,29 +46,8 @@ export default function WorkspaceSidebar({
         ? 'Giám thị'
         : user.role;
 
-  function navigate(tab: WorkspaceTab) {
-    setMobileOpen(false);
-    onNavigate(tab);
-  }
-
   return (
-    <>
-      <button
-        type="button"
-        className="mobile-menu-button"
-        aria-label="Mở điều hướng"
-        aria-expanded={mobileOpen}
-        aria-controls="workspace-navigation"
-        onClick={() => setMobileOpen(true)}
-      >
-        <span /><span /><span />
-      </button>
-      {mobileOpen ? <button type="button" className="sidebar-backdrop" aria-label="Đóng điều hướng" onClick={() => setMobileOpen(false)} /> : null}
-    <aside id="workspace-navigation" className={`sidebar${mobileOpen ? ' mobile-open' : ''}`}>
-      <div className="sidebar-mobile-head">
-        <span>Điều hướng</span>
-        <button type="button" className="sidebar-mobile-close" aria-label="Đóng điều hướng" onClick={() => setMobileOpen(false)}>×</button>
-      </div>
+    <aside className="sidebar">
       <Image
         src="/logo-dai-hoc-fpt.webp"
         width={1200}
@@ -108,7 +85,7 @@ export default function WorkspaceSidebar({
                   aria-current={isActive ? 'page' : undefined}
                   aria-label={label}
                   title={label}
-                  onClick={() => navigate(id)}
+                  onClick={() => onNavigate(id)}
                 >
                   <Icon className="nav-item-icon" aria-hidden="true" focusable="false" />
                   <span className="nav-item-text">{label}</span>
@@ -138,6 +115,5 @@ export default function WorkspaceSidebar({
         </button>
       </div>
     </aside>
-    </>
   );
 }

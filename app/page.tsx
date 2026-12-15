@@ -712,6 +712,9 @@ export default function AdminDashboard() {
       <section className="workspace">
         <header className="topbar">
           <div><span className="crumb">{activeGroup}</span><span className="crumb-sep">/</span><strong>{activeTabMeta.label}</strong></div>
+          <div className="top-actions">
+            <span className="role-chip">{roleLabel(user.role).toUpperCase()}</span>
+          </div>
         </header>
         {error || notice ? <div className="toast-stack">
           {error ? <div className="toast error" role="alert">
@@ -807,8 +810,8 @@ export default function AdminDashboard() {
               <div className="section-heading session-section-heading"><div><h2>Danh sách ca</h2><p className="muted">Chọn mã ca để mở chi tiết và thao tác.</p></div><div className="session-heading-tools"><div className="status-legend"><span><i className="dot green" /> Đã lên lịch</span><span><i className="dot amber" /> Đang thi</span></div></div></div>
               <div className="session-layout list-only table-view">
                 <section className="panel session-list" aria-label="Danh sách ca thi">
-                  {sessions.length ? <><div className="session-table-scroll"><table className="session-table"><thead><tr><th>Mã ca</th><th>Tên kỳ thi</th><th>Môn thi</th><th>Mã đề</th><th>Bắt đầu</th><th>Thí sinh</th><th>Trạng thái</th></tr></thead><tbody>{visibleSessions.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected' : ''} tabIndex={0} role="button" aria-label={`Mở chi tiết ca ${item.code}`} onClick={() => openSession(item.id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openSession(item.id); } }}>
-                    <td><span className="session-table-select">{item.code}</span></td>
+                  {sessions.length ? <><div className="session-table-scroll"><table className="session-table"><thead><tr><th>Mã ca</th><th>Tên kỳ thi</th><th>Môn thi</th><th>Mã đề</th><th>Bắt đầu</th><th>Thí sinh</th><th>Trạng thái</th></tr></thead><tbody>{visibleSessions.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected' : ''}>
+                    <td><button className="session-table-select" type="button" aria-pressed={selected?.id === item.id} onClick={() => openSession(item.id)}>{item.code}</button></td>
                     <td className="session-table-name">{item.name}</td><td>{item.subject}</td><td>{item.examCode || <span className="table-muted">Chưa có mã đề</span>}</td><td>{dateLabel(item.startsAt)}</td><td>{item.candidates.length}</td><td><span className={`badge ${item.status.toLowerCase()}`}>{statusLabel[item.status] ?? item.status}</span></td>
                   </tr>)}</tbody></table></div><div className="session-table-pagination">
                     <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleSession}–{lastVisibleSession}</strong> trong <strong>{sessions.length}</strong> ca</span>
