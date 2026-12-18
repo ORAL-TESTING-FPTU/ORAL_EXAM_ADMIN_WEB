@@ -34,8 +34,8 @@ type HealthSnapshot = {
   components: { api: HealthService; database: HealthService; redis: HealthService; storage: Array<HealthService & { name: string; purpose: string; deletable: boolean }> };
 };
 type Bucket = { name: string; purpose: string; deletable: boolean };
-type StoredObject = { key: string; sizeBytes: number; lastModified: string | null; etag: string | null; storageClass: string };
-type ObjectPage = { bucket: string; objects: StoredObject[]; truncated: boolean; continuationToken: string | null };
+type StoredObject = { key: string; sizeBytes: number; lastModified: string | null; etag: string | null; storageClass: string; sessionCode?: string | null; sessionName?: string | null; studentRef?: string | null; studentName?: string | null; questionId?: string | null; recordingStatus?: string | null; objectLocked?: boolean | null; exists?: boolean };
+type ObjectPage = { bucket: string; objects: StoredObject[]; truncated: boolean; continuationToken: string | null; filtered?: boolean; total?: number };
 type DatabaseTable = { name: string; label: string; rowCount: number };
 type DatabaseRows = { table: string; page: number; pageSize: number; total: number; columns: string[]; rows: Array<Record<string, unknown>> };
 
@@ -101,6 +101,10 @@ export default function SystemAdminConsole() {
   const [bucket, setBucket] = useState('');
   const [prefixInput, setPrefixInput] = useState('');
   const [prefix, setPrefix] = useState('');
+  const [sessionInput, setSessionInput] = useState('');
+  const [sessionFilter, setSessionFilter] = useState('');
+  const [ownerInput, setOwnerInput] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState('');
   const [objectPage, setObjectPage] = useState<ObjectPage | null>(null);
   const [objectLoading, setObjectLoading] = useState(false);
   const [objectError, setObjectError] = useState('');
@@ -136,11 +140,14 @@ export default function SystemAdminConsole() {
     try {
       const query = new URLSearchParams({ bucket, limit: '30' });
       if (prefix) query.set('prefix', prefix);
-      if (pageToken) query.set('continuationToken', pageToken);
+      if (sessionFilter) query.set('session', sessionFilter);
+      if (ownerFilter) query.set('owner', ownerFilter);
+      if (sessionFilter || ownerFilter) query.set('page', String(objectPageIndex + 1));
+      else if (pageToken) query.set('continuationToken', pageToken);
       setObjectPage(await api<ObjectPage>(`/api/v1/system-admin/storage/objects?${query}`));
     } catch (error) { setObjectError(error instanceof Error ? error.message : 'Không tải được danh sách file.'); }
     finally { setObjectLoading(false); }
-  }, [bucket, objectPageIndex, objectTokens, prefix]);
+  }, [bucket, objectPageIndex, objectTokens, ownerFilter, prefix, sessionFilter]);
 
   const loadDatabase = useCallback(async () => {
     if (!selectedTable) return;
@@ -193,6 +200,16 @@ export default function SystemAdminConsole() {
 
   const selectedBucket = useMemo(() => buckets.find((item) => item.name === bucket), [buckets, bucket]);
   const pageCount = Math.max(1, Math.ceil((tableRows?.total ?? 0) / tablePageSize));
+
+  function applyObjectFilters() {
+    setPrefix(prefixInput.trim()); setSessionFilter(sessionInput.trim()); setOwnerFilter(ownerInput.trim());
+    setObjectTokens([null]); setObjectPageIndex(0);
+  }
+
+  function clearObjectFilters() {
+    setPrefixInput(''); setPrefix(''); setSessionInput(''); setSessionFilter(''); setOwnerInput(''); setOwnerFilter('');
+    setObjectTokens([null]); setObjectPageIndex(0);
+  }
 
   async function downloadObject(item: StoredObject) {
     try {
@@ -276,19 +293,24 @@ export default function SystemAdminConsole() {
     </section> : null}
 
     {tab === 'storage' ? <section className="panel student-directory-panel system-minio-panel">
-      <div className="student-directory-toolbar system-minio-header"><div className="system-minio-title"><h2>Quản lý file MinIO</h2><span className="muted">{objectPage?.objects.length ?? 0} file · File đã xác minh được bảo vệ</span></div>
+      <div className="student-directory-toolbar system-minio-header"><div className="system-minio-title"><h2>Quản lý file MinIO</h2><span className="muted">{objectPage?.filtered ? `${(objectPage.total ?? 0).toLocaleString('vi-VN')} file khớp bộ lọc` : `${objectPage?.objects.length ?? 0} file trong trang`} · File đã xác minh được bảo vệ</span></div>
         <div className="student-directory-tools system-minio-tools">
         <DropdownSelect className="system-admin-bucket-select" portal ariaLabel="Bucket MinIO" value={bucket} onChange={(value) => { setBucket(value); setObjectTokens([null]); setObjectPageIndex(0); }} options={buckets.map((item) => ({ value: item.name, label: item.name, secondaryLabel: item.purpose }))} placeholder="Chọn bucket" />
-        <label className="activity-search system-admin-search"><LuSearch aria-hidden="true" /><input value={prefixInput} onChange={(event) => setPrefixInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { setPrefix(prefixInput.trim()); setObjectTokens([null]); setObjectPageIndex(0); } }} placeholder="Tìm theo tiền tố hoặc mã file" aria-label="Tiền tố tìm file" /></label>
-        <button className="button secondary" type="button" onClick={() => { setPrefix(prefixInput.trim()); setObjectTokens([null]); setObjectPageIndex(0); }} disabled={objectLoading}><LuSearch aria-hidden="true" />Tìm</button>
+        <label className="activity-search system-admin-search"><LuSearch aria-hidden="true" /><input value={prefixInput} onChange={(event) => setPrefixInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Tìm theo tiền tố hoặc mã file" aria-label="Tiền tố tìm file" /></label>
+        <button className="button secondary" type="button" onClick={applyObjectFilters} disabled={objectLoading}><LuSearch aria-hidden="true" />Tìm</button>
         </div>
+      </div>
+      <div className="system-minio-advanced-filters">
+        <label><span>Ca thi</span><input value={sessionInput} onChange={(event) => setSessionInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Mã, tên hoặc ID ca thi" /></label>
+        <label><span>Thí sinh</span><input value={ownerInput} onChange={(event) => setOwnerInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Họ tên, MSSV hoặc tài khoản" /></label>
+        {(prefixInput || sessionInput || ownerInput || prefix || sessionFilter || ownerFilter) ? <button className="button secondary" type="button" onClick={clearObjectFilters} disabled={objectLoading}>Xóa lọc</button> : null}
       </div>
       {selectedBucket ? <div className="system-admin-inline-note system-minio-note">{selectedBucket.purpose}{selectedBucket.deletable ? ' · Có thể xóa file tạm sau khi nhập lý do.' : ' · Object Lock bảo vệ file đã xác minh.'}</div> : null}
       {objectError ? <div className="system-admin-error" role="alert">{objectError}</div> : null}
-      {objectLoading && !objectPage ? <div className="activity-empty">Đang tải danh sách file…</div> : objectPage?.objects.length ? <DataTable className="system-minio-table" ariaLabel="Danh sách file MinIO"><thead><tr><th>Object key</th><th>Kích thước</th><th>Cập nhật</th><th>Lớp lưu trữ</th><th>Thao tác</th></tr></thead><tbody>
-        {objectPage.objects.map((item) => <tr key={`${bucket}:${item.key}`}><td><code className="system-object-key" title={item.key}>{item.key}</code><small className="system-object-etag">ETag {item.etag ?? '—'}</small></td><td>{formatBytes(item.sizeBytes)}</td><td>{formatDate(item.lastModified)}</td><td>{item.storageClass}</td><td><div className="system-admin-actions"><button className="button secondary compact" type="button" onClick={() => void downloadObject(item)}><LuDownload aria-hidden="true" />Tải</button>{selectedBucket?.deletable ? <button className="button danger-quiet compact" type="button" onClick={() => { setPendingDelete(item); setDeleteReason(''); }}><LuTrash2 aria-hidden="true" />Xóa tạm</button> : <span className="system-protected-label">Được bảo vệ</span>}</div></td></tr>)}
-      </tbody></DataTable> : <div className="activity-empty"><LuHardDrive aria-hidden="true" /><strong>{objectLoading ? 'Đang tải file…' : 'Không có file phù hợp'}</strong><span>Đổi bucket hoặc tiền tố để tìm file.</span></div>}
-      <div className="session-table-pagination"><span className="session-pagination-summary">Trang <strong>{objectPageIndex + 1}</strong>{objectPage?.truncated ? ' · Có trang tiếp theo' : ''}</span><div className="session-pagination-controls"><button type="button" disabled={objectPageIndex === 0 || objectLoading} onClick={() => setObjectPageIndex((page) => Math.max(0, page - 1))}>Trước</button><button type="button" disabled={!objectPage?.truncated || objectLoading} onClick={() => { if (!objectPage?.continuationToken) return; setObjectTokens((current) => [...current.slice(0, objectPageIndex + 1), objectPage.continuationToken]); setObjectPageIndex((page) => page + 1); }}>Sau</button></div></div>
+      {objectLoading && !objectPage ? <div className="activity-empty">Đang tải danh sách file…</div> : objectPage?.objects.length ? <DataTable className="system-minio-table" ariaLabel="Danh sách file MinIO"><thead><tr><th>Object key</th><th>Ca thi</th><th>Thí sinh</th><th>Kích thước</th><th>Cập nhật</th><th>Lớp lưu trữ</th><th>Thao tác</th></tr></thead><tbody>
+        {objectPage.objects.map((item) => <tr key={`${bucket}:${item.key}`}><td><code className="system-object-key" title={item.key}>{item.key}</code><small className="system-object-etag">ETag {item.etag ?? '—'}{item.questionId ? ` · ${item.questionId}` : ''}</small></td><td>{item.sessionCode || item.sessionName ? <><strong>{item.sessionCode ?? 'Ca thi'}</strong><small className="system-object-etag">{item.sessionName ?? ''}</small></> : <span className="muted">—</span>}</td><td>{item.studentName || item.studentRef ? <><strong>{item.studentName ?? 'Thí sinh'}</strong><small className="system-object-etag">{item.studentRef ?? ''}</small></> : <span className="muted">Không liên kết dữ liệu</span>}</td><td>{formatBytes(item.sizeBytes)}</td><td>{formatDate(item.lastModified)}</td><td>{item.storageClass}{item.exists === false ? <small className="system-object-missing">Không tìm thấy trong MinIO</small> : null}</td><td><div className="system-admin-actions">{item.exists === false ? <span className="system-object-missing">Thiếu file</span> : <button className="button secondary compact" type="button" onClick={() => void downloadObject(item)}><LuDownload aria-hidden="true" />Tải</button>}{selectedBucket?.deletable && item.exists !== false ? <button className="button danger-quiet compact" type="button" onClick={() => { setPendingDelete(item); setDeleteReason(''); }}><LuTrash2 aria-hidden="true" />Xóa tạm</button> : !selectedBucket?.deletable ? <span className="system-protected-label">Được bảo vệ</span> : null}</div></td></tr>)}
+      </tbody></DataTable> : <div className="activity-empty"><LuHardDrive aria-hidden="true" /><strong>{objectLoading ? 'Đang tải file…' : 'Không có file phù hợp'}</strong><span>Đổi bucket, tiền tố, ca thi hoặc thí sinh để tìm file.</span></div>}
+      <div className="session-table-pagination"><span className="session-pagination-summary">{objectPage?.filtered ? `Hiển thị ${objectPage.total ? objectPageIndex * 30 + 1 : 0}–${Math.min((objectPageIndex + 1) * 30, objectPage.total ?? 0)} trong ${(objectPage.total ?? 0).toLocaleString('vi-VN')} file` : <>Trang <strong>{objectPageIndex + 1}</strong>{objectPage?.truncated ? ' · Có trang tiếp theo' : ''}</>}</span><div className="session-pagination-controls"><button type="button" disabled={objectPageIndex === 0 || objectLoading} onClick={() => setObjectPageIndex((page) => Math.max(0, page - 1))}>Trước</button>{objectPage?.filtered ? <span>Trang <strong>{objectPageIndex + 1}</strong> / {Math.max(1, Math.ceil((objectPage.total ?? 0) / 30))}</span> : null}<button type="button" disabled={!objectPage?.truncated || objectLoading} onClick={() => { if (objectPage?.filtered) { setObjectPageIndex((page) => page + 1); return; } if (!objectPage?.continuationToken) return; setObjectTokens((current) => [...current.slice(0, objectPageIndex + 1), objectPage.continuationToken]); setObjectPageIndex((page) => page + 1); }}>Sau</button></div></div>
     </section> : null}
 
     {tab === 'database' ? <section className="panel student-directory-panel system-database-panel">

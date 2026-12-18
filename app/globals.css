@@ -1330,12 +1330,18 @@
 .system-minio-tools{display:grid;grid-template-columns:minmax(180px,.8fr) minmax(250px,1.4fr) auto;gap:8px;width:min(100%,780px)}
 .system-minio-tools .dropdown-select-trigger,.system-minio-tools .activity-search,.system-minio-tools>.button{height:36px;min-height:36px}
 .system-minio-tools .activity-search{width:100%}
+.system-minio-advanced-filters{display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,1fr) auto;align-items:end;gap:10px;margin:10px 15px 12px;padding:11px 12px;border:1px solid #e4ece7;border-radius:9px;background:#f8faf9}
+.system-minio-advanced-filters label{display:grid;gap:5px;color:#53675d;font-size:11px;font-weight:600}
+.system-minio-advanced-filters input{width:100%;height:36px;border:1px solid #dce6e0;border-radius:7px;background:#fff;padding:0 10px;color:#35483f;font:12px 'DM Sans',sans-serif;outline:none}
+.system-minio-advanced-filters input:focus{border-color:#5b9b8a;box-shadow:0 0 0 3px #eaf4f0}
+.system-minio-advanced-filters>.button{height:36px;min-height:36px}
 .system-minio-panel .submission-table-wrap{overflow-x:auto;border:0;border-radius:0;background:transparent;box-shadow:none}
-.system-minio-table{min-width:1000px;table-layout:auto}
+.system-minio-table{min-width:1320px;table-layout:auto}
 .system-minio-table th{padding:13px 16px;color:#52645a;font-size:12px}
 .system-minio-table td{padding:14px 16px;font-size:13px}
 .system-minio-panel .system-object-key{max-width:520px;font-size:12px}
 .system-minio-panel .system-object-etag{font-size:10px}
+.system-minio-panel .system-object-missing{display:block;color:#bd554b;font-size:10px}
 .system-minio-note{margin:8px 15px 10px;font-size:11px}
 .system-minio-panel .session-table-pagination{min-height:58px;margin:0;padding:10px 15px;border-top:1px solid #e7ede9;border-radius:0 0 12px 12px;background:#fff}
 .system-minio-panel .activity-empty{min-height:170px}
@@ -1359,6 +1365,8 @@
   .system-database-tools{width:100%;grid-template-columns:minmax(160px,.8fr) minmax(190px,1fr) auto auto}
   .system-minio-header{align-items:flex-start;flex-direction:column}
   .system-minio-tools{width:100%;grid-template-columns:minmax(160px,.8fr) minmax(190px,1fr) auto}
+  .system-minio-advanced-filters{grid-template-columns:1fr 1fr}
+  .system-minio-advanced-filters>.button{grid-column:1/-1;justify-self:start}
 }
 @media(max-width:620px){
   .system-admin-heading{align-items:flex-start}
@@ -1371,6 +1379,7 @@
   .system-database-tools .system-admin-search{grid-column:1/-1;grid-row:1}
   .system-minio-tools{grid-template-columns:1fr auto}
   .system-minio-tools .system-admin-search{grid-column:1/-1;grid-row:1}
+  .system-minio-advanced-filters{grid-template-columns:1fr;padding-inline:12px}
   .system-minio-panel .session-table-pagination{padding:10px 12px}
   .system-database-panel .session-table-pagination{padding:10px 12px}
   .system-admin-actions{flex-wrap:wrap}
