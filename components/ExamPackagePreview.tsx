@@ -1,5 +1,6 @@
 import { LuBookOpen, LuChevronDown, LuClock3, LuFileText, LuHash } from 'react-icons/lu';
 import ExamAudioPlayer from './ExamAudioPlayer';
+import { plainText } from '@/utils/plainText';
 
 export type ExamPackagePreviewData = {
   schema: string;
@@ -83,6 +84,17 @@ function safeMediaUrl(value: string | null | undefined) {
   } catch { return null; }
 }
 
+function uniqueStimuli(stimuli: ExamPackagePreviewData['form']['parts'][number]['sections'][number]['stimuli']) {
+  const seen = new Set<string>();
+  return stimuli.filter((stimulus) => {
+    const content = plainText(stimulus.content || stimulus.audioScript);
+    const key = [stimulus.title || '', content, stimulus.audioUrl || ''].join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export default function ExamPackagePreview({ exam, importedExam }: {
   exam: ExamPackagePreviewData;
   importedExam: ImportedExamMetadata;
@@ -118,30 +130,33 @@ export default function ExamPackagePreview({ exam, importedExam }: {
 
         {form.rules.length > 0 ? <details className="exam-review-rules">
           <summary><span>Lưu ý làm bài</span><small>{form.rules.length} lưu ý <LuChevronDown aria-hidden="true" /></small></summary>
-          <ul>{form.rules.map((rule, index) => <li key={`${index}-${rule}`}>{rule}</li>)}</ul>
+          <ul>{form.rules.map((rule, index) => <li key={`${index}-${rule}`}>{plainText(rule)}</li>)}</ul>
         </details> : null}
 
         <div className="exam-review-parts">
           {form.parts.map((part, partIndex) => {
             const questionCount = part.sections.reduce((total, section) => total + section.items.length, 0);
+            const partDescription = plainText(part.description);
             return <details className="exam-review-part" key={part.sourceId} open={partIndex === 0}>
               <summary>
                 <span className="exam-review-part-number">{String(part.partNo).padStart(2, '0')}</span>
-                <span className="exam-review-part-copy"><small>PHẦN {part.partNo} · {prettyLabel(part.skill)}</small><strong>{part.title}</strong><span>{part.sections.length} mục · {questionCount} câu{part.description ? ` · ${part.description}` : ''}</span></span>
+                <span className="exam-review-part-copy"><small>PHẦN {part.partNo} · {prettyLabel(part.skill)}</small><strong>{part.title}</strong><span>{part.sections.length} mục · {questionCount} câu{partDescription ? ` · ${partDescription}` : ''}</span></span>
                 <span className="exam-review-part-stats"><strong>{durationLabel(part.timeLimitSec)}</strong><small>{part.weightPct}% · {part.rawPoints} điểm</small></span>
                 <LuChevronDown className="exam-review-chevron" aria-hidden="true" />
               </summary>
               <div className="exam-review-sections">
-                {part.sections.map((section) => <details className="exam-review-section" key={section.sourceId}>
+                {part.sections.map((section) => {
+                  const instructions = plainText(section.instructions);
+                  return <details className="exam-review-section" key={section.sourceId}>
                   <summary>
                     <span className="exam-review-section-copy"><strong>{section.title}</strong><small>{section.code} · {section.items.length} câu</small></span>
                     <span className="exam-review-section-time">{durationLabel(section.timeLimitSec)}{section.prepTimeSec ? ` · Chuẩn bị ${durationLabel(section.prepTimeSec)}` : ''}</span>
                     <LuChevronDown className="exam-review-chevron" aria-hidden="true" />
                   </summary>
                   <div className="exam-review-section-body">
-                    {section.instructions ? <p className="exam-review-instructions">{section.instructions}</p> : null}
-                    {section.stimuli.map((stimulus) => {
-                      const content = stimulus.content || stimulus.audioScript;
+                    {instructions ? <p className="exam-review-instructions">{instructions}</p> : null}
+                    {uniqueStimuli(section.stimuli).map((stimulus) => {
+                      const content = plainText(stimulus.content || stimulus.audioScript);
                       const audioUrl = safeMediaUrl(stimulus.audioUrl);
                       return content || audioUrl ? <article className="exam-review-stimulus" key={stimulus.sourceId}>
                         <strong>{stimulus.title || prettyLabel(stimulus.type)}</strong>
@@ -155,7 +170,7 @@ export default function ExamPackagePreview({ exam, importedExam }: {
                         <span className="exam-review-item-number">{item.itemNo}</span>
                         <div>
                           <div className="exam-review-item-labels"><span>{prettyLabel(item.type)}</span><span>{prettyLabel(item.skillTag)}</span>{item.questionFormatCode ? <span>{prettyLabel(item.questionFormatCode)}</span> : null}</div>
-                          {item.promptText || item.blankPrefix ? <p>{item.promptText || item.blankPrefix}</p> : <p>Không có nội dung câu hỏi.</p>}
+                          {item.promptText || item.blankPrefix ? <p>{plainText(item.promptText || item.blankPrefix)}</p> : <p>Không có nội dung câu hỏi.</p>}
                           {safeMediaUrl(item.imageUrl) ? <img className="exam-review-item-image" src={safeMediaUrl(item.imageUrl)!} alt={`Hình minh họa câu ${item.itemNo}`} loading="lazy" /> : null}
                           {safeMediaUrl(item.audioUrl) ? <ExamAudioPlayer src={safeMediaUrl(item.audioUrl)!} label={`Câu ${item.itemNo}`} /> : null}
                           <small>{item.responseMode === 'SPEAK_ALOUD' ? 'Trả lời nói' : 'Trả lời viết'}{item.responseTimeSec ? ` · ${durationLabel(item.responseTimeSec)}` : ''} · {item.maxPoints} điểm{item.wordTarget ? ` · ${item.wordTarget} từ` : ''}</small>
@@ -163,7 +178,8 @@ export default function ExamPackagePreview({ exam, importedExam }: {
                       </li>)}
                     </ol> : <p className="exam-review-empty">Mục này chưa có câu hỏi.</p>}
                   </div>
-                </details>)}
+                </details>;
+                })}
               </div>
             </details>;
           })}
