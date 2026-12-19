@@ -836,11 +836,12 @@
 .progress-connection i { width: 7px; height: 7px; border-radius: 50%; background: #d9a33b; }
 .progress-connection.live i { background: #31846f; }
 .progress-connection.reconnecting i,.progress-connection.disconnected i { background: #c65c50; }
-.progress-summary { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin-bottom: 16px; }
+.progress-summary { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; margin-bottom: 16px; }
 .progress-summary-item { display: flex; min-height: 58px; align-items: center; gap: 9px; padding: 11px 13px; border: 1px solid #e8eeea; border-radius: 9px; background: #fafcfb; color: #687970; font-size: 11px; }
 .progress-summary-item strong { margin-left: auto; color: #2b4138; font: 700 17px Manrope,sans-serif; font-variant-numeric: tabular-nums; }
 .progress-summary-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #a8b2ac; }
 .progress-summary-dot.in-progress { background: #d9a33b; }
+.progress-summary-dot.disconnected { background: #c5654f; }
 .progress-summary-dot.submitted { background: #31846f; }
 .progress-summary-dot.locked { background: #6b83b6; }
 .progress-table-card { overflow: hidden; border: 1px solid #e5ebe7; border-radius: 8px; background: white; }
@@ -863,6 +864,7 @@
 .progress-student-id { color: #64756c!important; font-size: 11px!important; font-variant-numeric: tabular-nums; }
 .progress-status { display: inline-flex; align-items: center; min-height: 24px; padding: 4px 9px; border-radius: 5px; background: #f0f2f0; color: #69766f; font-size: 10px; font-weight: 600; white-space: nowrap; }
 .progress-status.in_progress { background: #fff4dc; color: #936711; }
+.progress-status.disconnected { background: #fff0ed; color: #a64f3d; }
 .progress-status.submitted { background: #e7f4ef; color: #26745f; }
 .progress-status.locked { background: #edf1fa; color: #566e9e; }
 .progress-reentry-cell { display: grid; min-height: 52px; align-content: center; gap: 5px; }

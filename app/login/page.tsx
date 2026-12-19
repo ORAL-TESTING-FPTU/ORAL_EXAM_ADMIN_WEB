@@ -6,7 +6,7 @@ import { LuCircleAlert, LuLockKeyhole, LuMail, LuZap } from 'react-icons/lu';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 const showDevLogin = process.env.NODE_ENV === 'development'
-  && (API.includes('localhost') || API.includes('127.0.0.1') || API.includes('[::1]'));
+  && (!API || API.includes('localhost') || API.includes('127.0.0.1') || API.includes('[::1]'));
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');

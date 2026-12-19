@@ -53,7 +53,7 @@ type Candidate = {
 };
 type CandidateProgress = Candidate & {
   submissionStatus: string | null;
-  examStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'LOCKED';
+  examStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'DISCONNECTED' | 'SUBMITTED' | 'LOCKED';
   connectionStatus: 'ONLINE' | 'OFFLINE' | 'UNKNOWN' | 'NOT_APPLICABLE';
   lastSeenAt: string | null;
   startedAt: string | null;
@@ -83,6 +83,7 @@ const activityActionLabels: Record<string, string> = {
   RECORDING_FAILED: 'Ghi âm thất bại', CLOCK_CHANGE_DETECTED: 'Thay đổi giờ máy · cần đối chiếu audio',
   EXAM_FINISHED_CLIENT: 'Kết thúc trên máy sinh viên',
   EXAM_REENTRY_APPROVED: 'Duyệt cho vào lại bài thi',
+  EXAMINER_FLAG: 'Giám khảo tự động yêu cầu kiểm tra',
 };
 
 const statusLabel: Record<string, string> = { DRAFT: 'Nháp', SCHEDULED: 'Đã lên lịch', IN_PROGRESS: 'Đang thi', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
@@ -364,7 +365,7 @@ export default function AdminDashboard() {
   const progressCounts = currentProgressCandidates.reduce((counts, candidate) => {
     counts[candidate.examStatus] += 1;
     return counts;
-  }, { NOT_STARTED: 0, IN_PROGRESS: 0, SUBMITTED: 0, LOCKED: 0 });
+  }, { NOT_STARTED: 0, IN_PROGRESS: 0, DISCONNECTED: 0, SUBMITTED: 0, LOCKED: 0 });
   const hasProgressSnapshot = candidateProgress?.sessionId === selected?.id;
   const progressErrorLabel = progressError === 'SESSION_NOT_IN_PROGRESS'
     ? 'Backend đang chạy phiên bản cũ. Khởi động lại backend để tải trạng thái của ca đã kết thúc.'
@@ -915,6 +916,7 @@ export default function AdminDashboard() {
                     {hasProgressSnapshot && !progressError ? <div className="progress-summary" aria-label="Tổng quan tiến độ">
                       <div className="progress-summary-item"><span className="progress-summary-dot not-started" /><span>Chưa vào thi</span><strong>{progressCounts.NOT_STARTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot in-progress" /><span>Đang làm bài</span><strong>{progressCounts.IN_PROGRESS}</strong></div>
+                      <div className="progress-summary-item"><span className="progress-summary-dot disconnected" /><span>Mất kết nối</span><strong>{progressCounts.DISCONNECTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot submitted" /><span>Đã nộp</span><strong>{progressCounts.SUBMITTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot locked" /><span>Đã khóa</span><strong>{progressCounts.LOCKED}</strong></div>
                     </div> : null}
@@ -923,11 +925,11 @@ export default function AdminDashboard() {
                       <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                       <td><div className="progress-student"><strong>{candidate.fullName}</strong></div></td>
                       <td className="progress-student-id">{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</td>
-                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}</div></td>
+                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'DISCONNECTED' ? 'Mất kết nối' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}</div></td>
                        <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                        <td className="progress-reentry-cell">
                          {candidate.reentryApprovedAt ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt {dateLabel(candidate.reentryApprovedAt)}</small> : null}
-                         {canOperateExams(user.role) && selected.status === 'IN_PROGRESS' && candidate.studentId && candidate.examStatus === 'IN_PROGRESS' && candidate.connectionStatus === 'OFFLINE' ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : <span className="table-muted">—</span>}
+                         {['ADMIN', 'COUNCIL', 'PROCTOR'].includes(user.role) && selected.status === 'IN_PROGRESS' && candidate.studentId && candidate.examStatus === 'DISCONNECTED' && candidate.connectionStatus === 'OFFLINE' ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : <span className="table-muted">—</span>}
                        </td>
                     </tr>)}</tbody></table></div><div className="session-table-pagination progress-pagination">
                       <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleProgress}–{lastVisibleProgress}</strong> trong <strong>{currentProgressCandidates.length}</strong> sinh viên</span>
