@@ -91,6 +91,8 @@ const dateLabel = (value: string) => new Date(value).toLocaleString('vi-VN', { d
 const localDateTime = (value: Date) => new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const isExamSourcePreview = path === '/api/v1/exam-source/preview';
+  const isExamSourceRequest = isExamSourcePreview || path.endsWith('/exam-package/import');
   let response: Response;
   try {
     response = await fetch(`${API}${path}`, {
@@ -99,6 +101,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     });
   } catch (cause) {
     if (path === '/api/v1/auth/me') window.location.replace('/login');
+    if (isExamSourceRequest) throw new Error('Không nhận được phản hồi từ máy chủ quản lý thi. Hãy thử lại hoặc báo quản trị viên.', { cause });
     throw cause;
   }
   if (response.status === 401) {
@@ -106,7 +109,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new Error('Phiên đăng nhập đã hết hạn.');
   }
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
+    const body = await response.json().catch(() => null);
+    const code = typeof body?.error === 'string' ? body.error : '';
     const errors: Record<string, string> = {
       EMAIL_ALREADY_EXISTS: 'Email này đã có tài khoản.', SESSION_CODE_ALREADY_EXISTS: 'Mã ca thi đã tồn tại.',
       LAST_ACTIVE_ADMIN_REQUIRED: 'Phải giữ lại ít nhất một quản trị viên đang hoạt động.',
@@ -125,18 +129,36 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       EXAM_NOT_STARTED: 'Sinh viên chưa bắt đầu bài thi.',
       SUBMISSION_ALREADY_SUBMITTED: 'Bài thi đã có biên nhận và không thể vào lại.',
       REENTRY_REASON_REQUIRED: 'Vui lòng nhập lý do duyệt vào lại.',
-      EXAM_SOURCE_NOT_AVAILABLE: 'Đề chưa được duyệt hoặc đã ngưng sử dụng. Chỉ có thể nạp đề đang được duyệt.',
-      EXAM_SOURCE_INVALID_PACKAGE: 'Nguồn trả về gói đề không hợp lệ.',
-      EXAM_SOURCE_UNAVAILABLE: 'Nguồn đề không khả dụng.',
+      SESSION_NOT_FOUND: 'Không tìm thấy ca thi. Hãy làm mới dữ liệu.',
+      FORM_SOURCE_ID_REQUIRED: 'Vui lòng nhập và lưu mã nguồn đề trước khi tải.',
+      FORM_SOURCE_ID_CHANGED: 'Mã nguồn đề đã thay đổi trong lúc tải. Hãy làm mới dữ liệu và thử lại.',
+      EXAM_SOURCE_NOT_AVAILABLE: 'Kho đề không cung cấp đề theo mã này. Hãy kiểm tra mã nguồn, bản duyệt và quyền truy cập môn của API client.',
+      EXAM_SOURCE_INVALID_TOKEN: 'Kho đề từ chối thông tin xác thực của API client. Hãy báo quản trị viên kiểm tra cấu hình kết nối.',
+      EXAM_SOURCE_INSUFFICIENT_SCOPE: 'API client chưa có quyền xuất đề JSON (exam:export:json). Hãy liên hệ quản trị viên kho đề.',
+      EXAM_SOURCE_RATE_LIMITED: 'Kho đề đang giới hạn số lượt tải. Hãy đợi rồi thử lại.',
+      EXAM_SOURCE_INVALID_RESPONSE: 'Kho đề trả về phản hồi sai định dạng. Hãy báo quản trị viên kho đề.',
+      EXAM_SOURCE_INVALID_PACKAGE: 'Kho đề trả về gói đề không hợp lệ. Hãy báo quản trị viên kho đề.',
+      EXAM_SOURCE_INCLUDED_SENSITIVE_DATA: 'Gói đề bị chặn vì chứa dữ liệu nhạy cảm. Hãy báo quản trị viên kho đề.',
+      EXAM_SOURCE_ID_MISMATCH: 'Mã nguồn trong gói đề không khớp với mã yêu cầu. Hãy báo quản trị viên kho đề.',
+      EXAM_SOURCE_MANIFEST_MISMATCH: 'Thông tin môn hoặc mã đề trong gói tải về không khớp. Hãy báo quản trị viên kho đề.',
+      EXAM_SOURCE_UNAVAILABLE: 'Kho đề chưa thể xử lý yêu cầu. Hãy thử lại hoặc báo quản trị viên kho đề.',
       EXAM_SOURCE_UNREACHABLE: 'Không kết nối được đến kho đề.',
       EXAM_SOURCE_TIMEOUT: 'Kho đề phản hồi quá lâu.',
-      EXAM_SOURCE_INVALID_REQUEST: 'ID nguồn đề không hợp lệ.',
-      EXAM_IMPORT_NOT_CONFIGURED: 'Backend chưa được cấu hình kết nối kho đề.',
-      EXAM_CHECKSUM_MISMATCH: 'Checksum của gói đề không khớp.',
-      EXAM_REVISION_MISMATCH: 'Revision của gói đề không khớp.',
+      EXAM_SOURCE_INVALID_REQUEST: 'Kho đề từ chối mã nguồn đề. Hãy kiểm tra lại mã.',
+      EXAM_IMPORT_NOT_CONFIGURED: 'Máy chủ chưa được cấu hình kết nối kho đề. Hãy báo quản trị viên.',
+      EXAM_IMPORT_REQUIRES_HTTPS: 'Kết nối đến kho đề yêu cầu HTTPS. Hãy báo quản trị viên kiểm tra cấu hình.',
+      EXAM_PACKAGE_TOO_LARGE: 'Gói đề vượt quá dung lượng cho phép. Hãy báo quản trị viên kho đề.',
+      EXAM_CHECKSUM_MISMATCH: 'Mã kiểm tra của gói đề không khớp. Hãy báo quản trị viên kho đề.',
+      EXAM_REVISION_MISMATCH: 'Thông tin phiên bản của gói đề không khớp. Hãy báo quản trị viên kho đề.',
+      EXAM_MATCHING_KEY_MISMATCH: 'Mã đối chiếu của API client không khớp với cấu hình kho đề. Hãy báo quản trị viên.',
       FORBIDDEN: 'Tài khoản không có quyền thực hiện thao tác này.',
     };
-    throw new Error(errors[body.error] ?? body.error ?? `Yêu cầu thất bại (HTTP ${response.status}).`);
+    if (Object.hasOwn(errors, code)) throw new Error(errors[code]);
+    if (isExamSourcePreview && code === 'INVALID_REQUEST') throw new Error('Mã nguồn đề không hợp lệ. Hãy kiểm tra lại mã.');
+    if (isExamSourceRequest && response.status >= 500) {
+      throw new Error(`Máy chủ chưa xử lý được yêu cầu tải đề (HTTP ${response.status}). Hãy thử lại hoặc báo quản trị viên.`);
+    }
+    throw new Error(code || `Yêu cầu thất bại (HTTP ${response.status}).`);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -555,7 +577,7 @@ export default function AdminDashboard() {
 
   async function importExamPackage() {
     if (!selected?.formSourceId) {
-      setError('Vui lòng nhập và lưu formSourceId trước khi tải đề.');
+      setError('Vui lòng nhập và lưu mã nguồn đề trước khi tải.');
       return;
     }
     setBusy(true); setError(''); setNotice('');
@@ -1006,7 +1028,7 @@ export default function AdminDashboard() {
                     <strong>{['Thông tin kỳ thi', 'Chọn đề thi', 'Thiết lập lịch'][createStep]}</strong>
                     <p>{[
                       'Kiểm tra mã ca, tên kỳ thi và môn để đội ngũ nhận đúng ca.',
-                      'Mã nguồn đề là tùy chọn; tải thử nếu bạn muốn ghim bản đề đã duyệt.',
+                      'Tải thử để kiểm tra đề đã duyệt. Bạn có thể ghim đề sau khi tạo ca.',
                       'Kiểm tra giờ bắt đầu và kết thúc. Ca vẫn ở trạng thái Nháp sau khi tạo.',
                     ][createStep]}</p>
                     <div className="session-aside-progress-track"><span style={{ width: `${((createStep + 1) / 3) * 100}%` }} /></div>
