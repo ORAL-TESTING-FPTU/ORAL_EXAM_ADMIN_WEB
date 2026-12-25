@@ -27,6 +27,7 @@ import {
   LuRefreshCw,
   LuRotateCcw,
   LuSearch,
+  LuTriangleAlert,
   LuUserCheck,
   LuUserRoundPlus,
   LuUsers,
@@ -110,6 +111,7 @@ const blockedKeyLabels: Record<string, string> = {
   PRINT_SCREEN: 'Print Screen', ALT_SPACE: 'Alt+Space',
 };
 const securityWarningActions = new Set(['WINDOW_FOCUS_LOST', 'BLOCKED_KEY_COMBINATION', 'EXAM_CLOSE_ATTEMPTED']);
+const violationLogActions = new Set([...securityWarningActions, 'CLOCK_CHANGE_DETECTED', 'EXAMINER_FLAG']);
 const activityDetailLabel = (detail: string) => blockedKeyLabels[detail] ?? detail;
 
 const statusLabel: Record<string, string> = { DRAFT: 'Nháp', SCHEDULED: 'Đã lên lịch', IN_PROGRESS: 'Đang thi', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
@@ -123,6 +125,7 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
   const [pageCount, setPageCount] = useState(1);
   const [page, setPage] = useState(1);
   const [action, setAction] = useState('');
+  const [violationsOnly, setViolationsOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [connection, setConnection] = useState<'connecting' | 'live' | 'reconnecting' | 'disconnected' | 'static'>(sessionStatus === 'IN_PROGRESS' ? 'connecting' : 'static');
@@ -132,7 +135,8 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
     setLoading(true);
     try {
       const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-      if (action) query.set('action', action);
+      if (violationsOnly) query.set('violationsOnly', 'true');
+      else if (action) query.set('action', action);
       const result = await request<{ logs: StudentActivityEntry[]; total: number; pageCount: number }>(`/api/v1/exam-sessions/${sessionId}/activity?${query}`);
       setLogs(result.logs);
       setTotal(result.total);
@@ -143,7 +147,7 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
     } finally {
       setLoading(false);
     }
-  }, [sessionId, page, action]);
+  }, [sessionId, page, action, violationsOnly]);
 
   useEffect(() => { void load(); }, [load, refreshKey]);
 
@@ -177,21 +181,27 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
       <div><h3>Nhật ký trực tiếp</h3><p>{sessionStatus === 'IN_PROGRESS' ? 'Sự kiện từ máy sinh viên cập nhật ngay khi phát sinh, mới nhất trước.' : 'Toàn bộ sự kiện đã ghi của ca thi, mới nhất trước.'}</p></div>
       <div className="progress-monitor-tools">
         <span className={`progress-connection ${connection}`}><i aria-hidden="true" />{connectionLabel}</span>
-        <DropdownSelect className="live-log-action-filter" ariaLabel="Lọc theo hoạt động" value={action} onChange={(value) => { setAction(value); setPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
+        {violationsOnly ? <span className="live-log-violation-total"><LuTriangleAlert aria-hidden="true" />{total} vi phạm</span> : null}
+        <button className={`button secondary live-log-violation-toggle ${violationsOnly ? 'is-on' : ''}`} type="button" aria-pressed={violationsOnly} onClick={() => { setViolationsOnly((value) => !value); setAction(''); setPage(1); }}><LuTriangleAlert aria-hidden="true" />Chỉ vi phạm</button>
+        <DropdownSelect className="live-log-action-filter" ariaLabel="Lọc theo hoạt động" value={action} onChange={(value) => { setAction(value); setViolationsOnly(false); setPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
         <button className="button secondary" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button>
       </div>
     </div>
     {error ? <div className="progress-error" role="alert">{error}</div> : null}
     {loading && !logs.length ? <div className="activity-empty">Đang tải nhật ký ca thi…</div> : logs.length ? <>
       <div className="progress-table-card"><div className="progress-table-wrap"><table className="session-table activity-table"><thead><tr><th>Thời điểm</th><th>Sinh viên</th><th>MSSV</th><th>Hoạt động</th><th>Vị trí</th><th>Nguồn</th></tr></thead><tbody>
-        {logs.map((log) => <tr key={log.id}>
+        {logs.map((log) => {
+          const isViolation = violationLogActions.has(log.action);
+          const isLockEvent = log.action === 'EXAM_LOCKED_BY_PROCTOR' || log.action === 'EXAM_UNLOCKED_BY_PROCTOR';
+          return <tr key={log.id} className={isViolation ? 'live-log-violation-row' : isLockEvent ? 'live-log-lock-row' : undefined}>
           <td className="activity-time">{dateLabel(log.createdAt)}</td>
           <td className="session-table-name">{log.studentName || 'Tài khoản đã xóa'}</td>
           <td>{log.studentId || '—'}</td>
-          <td><span className={`activity-action ${securityWarningActions.has(log.action) || log.action === 'EXAM_LOCKED_BY_PROCTOR' ? 'security-warning' : log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{activityActionLabels[log.action] ?? log.action}</span>{log.detail ? <small className="activity-detail" title={log.detail}>{activityDetailLabel(log.detail)}</small> : null}</td>
+          <td><span className={`activity-action ${isViolation ? 'is-violation' : securityWarningActions.has(log.action) || log.action === 'EXAM_LOCKED_BY_PROCTOR' ? 'security-warning' : log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{isViolation ? <LuTriangleAlert aria-hidden="true" /> : null}{activityActionLabels[log.action] ?? log.action}</span>{log.detail ? <small className="activity-detail" title={log.detail}>{activityDetailLabel(log.detail)}</small> : null}</td>
           <td className="activity-position">{log.partIndex ? `Phần ${log.partIndex}` : ''}{log.sectionIndex ? ` · Mục ${log.sectionIndex}` : ''}{log.questionIndex ? ` · Câu ${log.questionIndex}` : ''}{!log.partIndex && !log.sectionIndex && !log.questionIndex ? '—' : ''}</td>
           <td><span className={`activity-source ${log.source.toLowerCase()}`}>{log.source === 'CLIENT' ? 'Máy thi' : 'Máy chủ'}</span></td>
-        </tr>)}
+        </tr>;
+        })}
       </tbody></table></div>
       <div className="session-table-pagination">
         <span className="session-pagination-summary">Hiển thị <strong>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)}</strong> trong <strong>{total}</strong> sự kiện</span>
