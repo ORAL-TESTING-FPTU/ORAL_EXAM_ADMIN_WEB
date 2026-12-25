@@ -576,7 +576,8 @@ export default function AdminDashboard() {
   const currentProgressPage = Math.min(progressPage, progressPageCount);
   const visibleProgressCandidates = monitorCandidates.slice((currentProgressPage - 1) * progressPageSize, currentProgressPage * progressPageSize);
   const progressCounts = currentProgressCandidates.reduce((counts, candidate) => {
-    counts[candidate.examStatus] += 1;
+    const disconnected = candidate.submissionStatus === 'OPEN' && (candidate.connectionStatus === 'OFFLINE' || candidate.connectionStatus === 'UNKNOWN');
+    counts[disconnected ? 'DISCONNECTED' : candidate.examStatus] += 1;
     return counts;
   }, { NOT_STARTED: 0, IN_PROGRESS: 0, DISCONNECTED: 0, SUBMITTED: 0, LOCKED: 0 });
   const monitorAudioTotals = canViewSubmissions ? currentProgressCandidates.reduce((totals, candidate) => {
@@ -1176,8 +1177,9 @@ export default function AdminDashboard() {
                     {progressErrorLabel ? <div className="progress-error" role="alert">{progressErrorLabel}</div> : null}
                      {currentProgressCandidates.length ? <><div className="progress-table-card"><div className="progress-table-wrap"><table className="progress-table"><colgroup><col className="progress-col-index" /><col className="progress-col-name" /><col className="progress-col-student-id" /><col className="progress-col-status" /><col className="progress-col-started" /><col className="progress-col-action" /></colgroup><thead><tr><th>STT</th><th>Họ và tên</th><th>MSSV</th><th>Trạng thái bài thi</th><th>Bắt đầu</th><th>Thao tác</th></tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => {
                       const violationCount = candidate.violationCount ?? 0;
+                      const submissionId = candidate.submissionId;
                       const canModerate = ['ADMIN', 'COUNCIL', 'PROCTOR'].includes(user.role);
-                      const canReenter = canModerate && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && candidate.examStatus === 'DISCONNECTED' && candidate.connectionStatus === 'OFFLINE';
+                      const canReenter = canModerate && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && candidate.submissionStatus === 'OPEN' && (candidate.connectionStatus === 'OFFLINE' || candidate.connectionStatus === 'UNKNOWN');
                       const canUnlock = canModerate && Boolean(candidate.lock);
                       const canLock = canModerate && !candidate.lock && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && (candidate.examStatus === 'IN_PROGRESS' || candidate.examStatus === 'DISCONNECTED');
                       const lockTooltip = candidate.lock ? `Lý do: ${candidate.lock.reason}${candidate.lock.lockedByName || candidate.lock.lockedBy ? ` · Khóa bởi: ${candidate.lock.lockedByName ?? candidate.lock.lockedBy}` : ''}${candidate.lock.lockedAt ? ` · ${dateLabel(candidate.lock.lockedAt)}` : ''}` : undefined;
@@ -1185,13 +1187,16 @@ export default function AdminDashboard() {
                       <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                       <td><div className="progress-student"><strong>{candidate.fullName}</strong></div></td>
                       <td className="progress-student-id">{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</td>
-                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'DISCONNECTED' ? 'Mất kết nối' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}<small className={`progress-violation-count ${violationCount > 0 ? 'has-violations' : ''}`}>Vi phạm: {violationCount}</small></div></td>
+                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'DISCONNECTED' ? 'Mất kết nối' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}<small className={`progress-violation-count ${violationCount > 0 ? 'has-violations' : ''}`}>Vi phạm: {violationCount}</small></div></td>
                        <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                        <td className="progress-reentry-cell">
-                         {candidate.reentryApprovedAt ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt {dateLabel(candidate.reentryApprovedAt)}</small> : null}
-                         {canReenter ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : null}
-                         {canUnlock ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : canLock ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa máy</button> : null}
-                         {!candidate.reentryApprovedAt && !canReenter && !canUnlock && !canLock ? <span className="table-muted">—</span> : null}
+                         <div className="progress-action-stack">
+                           {canViewSubmissions && submissionId ? <button className="button secondary progress-reentry-button" type="button" onClick={() => setMonitorSubmissionId(submissionId)}><LuEye aria-hidden="true" />Xem bài làm</button> : null}
+                           {candidate.reentryApprovedAt ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt {dateLabel(candidate.reentryApprovedAt)}</small> : null}
+                           {canReenter ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : null}
+                           {canUnlock ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : canLock ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa máy</button> : null}
+                           {!candidate.reentryApprovedAt && !canReenter && !canUnlock && !canLock && !(canViewSubmissions && submissionId) ? <span className="table-muted">—</span> : null}
+                         </div>
                        </td>
                     </tr>;
                     })}</tbody></table></div><div className="session-table-pagination progress-pagination">
@@ -1199,6 +1204,7 @@ export default function AdminDashboard() {
                       <div className="session-pagination-controls"><button type="button" disabled={currentProgressPage <= 1} aria-label="Trang trước" onClick={() => setProgressPage(currentProgressPage - 1)}>Trước</button><span>Trang <strong>{currentProgressPage}</strong> / {progressPageCount}</span><button type="button" disabled={currentProgressPage >= progressPageCount} aria-label="Trang sau" onClick={() => setProgressPage(currentProgressPage + 1)}>Sau</button></div>
                       <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(progressPageSize)} onChange={(value) => { setProgressPageSize(Number(value)); setProgressPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
                     </div></div></> : progressErrorLabel ? null : <div className="progress-empty"><LuUsers aria-hidden="true" /><strong>{hasProgressSnapshot ? 'Ca thi chưa có sinh viên' : 'Đang tải trạng thái sinh viên'}</strong><span>{hasProgressSnapshot ? 'Thêm sinh viên vào ca để theo dõi tiến độ tại đây.' : 'Dữ liệu sẽ xuất hiện ngay khi tải xong.'}</span></div>}
+                    {monitorSubmissionId ? <SubmissionDrawer submissionId={monitorSubmissionId} onClose={() => setMonitorSubmissionId('')} /> : null}
                   </section> : null}
                   {detailTab === 'logs' ? <div id="detail-panel-logs" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-logs"><SessionLiveLog key={selected.id} sessionId={selected.id} sessionStatus={selected.status} /></div> : null}
                   </div>

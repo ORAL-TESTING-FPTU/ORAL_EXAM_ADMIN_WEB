@@ -861,12 +861,12 @@
 .progress-table-card { overflow: hidden; border: 1px solid #e5ebe7; border-radius: 8px; background: white; }
 .progress-table-wrap { overflow-x: auto; border: 0; border-radius: 0; background: transparent; }
 .progress-table { width: 100%; min-width: 1080px; table-layout: fixed; border-collapse: separate; border-spacing: 0; text-align: left; }
-.progress-col-index { width: 64px; }
-.progress-col-name { width: 28%; }
-.progress-col-student-id { width: 18%; }
-.progress-col-status { width: 25%; }
+.progress-col-index { width: 5%; }
+.progress-col-name { width: 26%; }
+.progress-col-student-id { width: 15%; }
+.progress-col-status { width: 24%; }
 .progress-col-started { width: 16%; }
-.progress-col-action { width: 180px; }
+.progress-col-action { width: 14%; }
 .progress-table th { padding: 11px 14px; border-bottom: 1px solid #e7ede9; background: #f7f9f8; color: #52645a; font-size: 10px; font-weight: 700; }
 .progress-table th:first-child { border-top-left-radius: 8px; }
 .progress-table th:last-child { border-top-right-radius: 8px; }
@@ -881,10 +881,10 @@
 .progress-status.disconnected { background: #fff0ed; color: #a64f3d; }
 .progress-status.submitted { background: #e7f4ef; color: #26745f; }
 .progress-status.locked { background: #edf1fa; color: #566e9e; }
-.progress-reentry-cell { display: grid; min-height: 52px; align-content: center; gap: 5px; }
+.progress-action-stack { display: grid; gap: 5px; justify-items: start; }
 .progress-reentry-button { display: inline-flex; width: fit-content; min-height: 32px; align-items: center; gap: 6px; padding: 6px 9px; font-size: 10px; }
 .progress-reentry-button svg { width: 14px; height: 14px; }
-.progress-reentry-approved { color: #28725f; font-size: 9px; white-space: nowrap; }
+.progress-reentry-approved { color: #28725f; font-size: 9px; }
 .progress-status-stack { display: grid; gap: 5px; justify-items: start; }
 .progress-connection-status { display: inline-flex; align-items: center; gap: 5px; color: #758a80; font-size: 11px; }
 .progress-connection-status::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ''; }
@@ -1075,6 +1075,8 @@
 .submission-detail-summary span { color: #86938c; font-size: 9px; }
 .submission-detail-summary strong { color: #344b3f; font-size: 10px; }
 .submission-detail-summary .submission-receipt { flex: 1 1 220px; }
+.submission-live-note { display: inline-flex; align-items: center; gap: 5px; color: #26745f; font-size: 9px; font-weight: 600; }
+.submission-live-note i { width: 6px; height: 6px; border-radius: 50%; background: #31846f; }
 .submission-detail-summary .submission-receipt strong { overflow-wrap: anywhere; font: 10px ui-monospace,Consolas,monospace; }
 .grading-toolbar,.grading-readonly-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 20px 0; padding: 11px 13px; border: 1px solid #dce9e1; border-radius: 8px; background: #f0f7f2; color: #547064; font-size: 10px; }
 .grading-toolbar .button { min-height: 32px; flex: 0 0 auto; font-size: 10px; }
