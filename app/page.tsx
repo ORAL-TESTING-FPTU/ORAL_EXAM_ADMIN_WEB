@@ -106,6 +106,7 @@ const activityActionLabels: Record<string, string> = {
   WINDOW_FOCUS_RESTORED: 'Quay lại màn hình thi',
   BLOCKED_KEY_COMBINATION: 'Phím/tổ hợp phím bị chặn',
   EXAM_CLOSE_ATTEMPTED: 'Cố gắng đóng ứng dụng thi',
+  CONCURRENT_LOGIN_BLOCKED: 'Cố đăng nhập trên thiết bị thứ 2 khi đang thi',
   EXAM_LOCKED_BY_PROCTOR: 'Giám thị khóa bài thi',
   EXAM_UNLOCKED_BY_PROCTOR: 'Giám thị mở khóa bài thi',
 };
@@ -114,7 +115,9 @@ const blockedKeyLabels: Record<string, string> = {
   CTRL_ESC: 'Ctrl+Esc', CTRL_SHIFT_ESC: 'Ctrl+Shift+Esc', F11: 'F11', F12: 'F12',
   PRINT_SCREEN: 'Print Screen', ALT_SPACE: 'Alt+Space',
 };
-const securityWarningActions = new Set(['WINDOW_FOCUS_LOST', 'BLOCKED_KEY_COMBINATION', 'EXAM_CLOSE_ATTEMPTED']);
+const securityWarningActions = new Set([
+  'WINDOW_FOCUS_LOST', 'BLOCKED_KEY_COMBINATION', 'EXAM_CLOSE_ATTEMPTED', 'CONCURRENT_LOGIN_BLOCKED',
+]);
 const ACTIVITY_FEED_PAGE_SIZE = 20;
 const violationLogActions = new Set([...securityWarningActions, 'CLOCK_CHANGE_DETECTED', 'EXAMINER_FLAG']);
 const activityDetailLabel = (detail: string) => blockedKeyLabels[detail] ?? detail;
