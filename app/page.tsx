@@ -27,6 +27,7 @@ import {
   LuPlus,
   LuRefreshCw,
   LuRotateCcw,
+  LuScrollText,
   LuSearch,
   LuUserCheck,
   LuUserRoundPlus,
@@ -103,6 +104,17 @@ const blockedKeyLabels: Record<string, string> = {
 };
 const securityWarningActions = new Set(['WINDOW_FOCUS_LOST', 'BLOCKED_KEY_COMBINATION', 'EXAM_CLOSE_ATTEMPTED']);
 const activityDetailLabel = (detail: string) => blockedKeyLabels[detail] ?? detail;
+
+type SystemLogEntry = {
+  id: string; actorEmail: string; action: string; bucket: string; objectKey: string;
+  reason: string; result: string; createdAt: string;
+};
+const systemLogActionLabels: Record<string, string> = {
+  STAGING_OBJECT_DELETE: 'Xóa file chờ xác minh',
+};
+const systemLogResultLabels: Record<string, string> = {
+  DELETED: 'Đã xóa', PENDING: 'Đang xử lý', FAILED: 'Thất bại',
+};
 
 const statusLabel: Record<string, string> = { DRAFT: 'Nháp', SCHEDULED: 'Đã lên lịch', IN_PROGRESS: 'Đang thi', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
 const dateLabel = (value: string) => new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -204,6 +216,13 @@ export default function AdminDashboard() {
   const [activitySessionId, setActivitySessionId] = useState('');
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState('');
+  const [systemLogs, setSystemLogs] = useState<SystemLogEntry[]>([]);
+  const [systemLogTotal, setSystemLogTotal] = useState(0);
+  const [systemLogPage, setSystemLogPage] = useState(1);
+  const [systemLogPageSize, setSystemLogPageSize] = useState(20);
+  const [systemLogSearch, setSystemLogSearch] = useState('');
+  const [systemLogLoading, setSystemLogLoading] = useState(false);
+  const [systemLogError, setSystemLogError] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [sessionDetailOpen, setSessionDetailOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<'config' | 'students' | 'proctors' | 'progress' | 'recordings'>('config');
@@ -247,7 +266,7 @@ export default function AdminDashboard() {
       setActiveTab('sessions');
       setSelectedId(sessionIdFromUrl);
       setSessionDetailOpen(true);
-    } else if (tab && ['overview', 'sessions', 'create-session', 'proctors', 'students', 'activity', 'submissions', 'recording-ops'].includes(tab)) {
+    } else if (tab && ['overview', 'sessions', 'create-session', 'proctors', 'students', 'activity', 'system-logs', 'submissions', 'recording-ops'].includes(tab)) {
       setActiveTab(tab as WorkspaceTab);
     }
   }, []);
@@ -310,6 +329,31 @@ export default function AdminDashboard() {
     const timeout = window.setTimeout(() => void loadActivity(), activitySearch ? 250 : 0);
     return () => window.clearTimeout(timeout);
   }, [activeTab, user?.role, loadActivity, activitySearch]);
+
+  const loadSystemLogs = useCallback(async () => {
+    if (user?.role !== 'ADMIN') return;
+    setSystemLogLoading(true);
+    setSystemLogError('');
+    const params = new URLSearchParams({ page: String(systemLogPage), pageSize: String(systemLogPageSize) });
+    if (systemLogSearch.trim()) params.set('search', systemLogSearch.trim());
+    try {
+      const result = await request<{ logs: SystemLogEntry[]; total: number }>(`/api/v1/system-admin/audit-logs?${params.toString()}`);
+      setSystemLogs(result.logs);
+      setSystemLogTotal(result.total);
+    } catch (cause) {
+      setSystemLogError(cause instanceof Error ? cause.message : 'Không tải được nhật ký hệ thống.');
+    } finally { setSystemLogLoading(false); }
+  }, [user?.role, systemLogPage, systemLogPageSize, systemLogSearch]);
+
+  useEffect(() => {
+    if (activeTab !== 'system-logs' || user?.role !== 'ADMIN') return;
+    const timeout = window.setTimeout(() => void loadSystemLogs(), systemLogSearch ? 250 : 0);
+    return () => window.clearTimeout(timeout);
+  }, [activeTab, user?.role, loadSystemLogs, systemLogSearch]);
+  useEffect(() => {
+    const pageCount = Math.max(1, Math.ceil(systemLogTotal / systemLogPageSize));
+    if (systemLogPage > pageCount) setSystemLogPage(pageCount);
+  }, [systemLogTotal, systemLogPage, systemLogPageSize]);
   useEffect(() => {
     const pageCount = Math.max(1, Math.ceil(activityTotal / activityPageSize));
     if (activityPage > pageCount) setActivityPage(pageCount);
@@ -725,7 +769,8 @@ export default function AdminDashboard() {
     'create-session': { label: 'Tạo ca thi', description: 'Lập ca thi mới và chuẩn bị thông tin ban đầu.' },
     proctors: { label: 'Tài khoản nhân sự', description: 'Tạo tài khoản Admin, Hội đồng và Giám thị.' },
     students: { label: 'Tài khoản sinh viên', description: 'Quản lý tài khoản dự thi.' },
-    activity: { label: 'Nhật ký thi', description: 'Theo dõi các mốc thao tác trong bài thi của sinh viên.' },
+    activity: { label: 'Nhật ký sinh viên', description: 'Thao tác của sinh viên trong ca thi, theo dõi theo từng bài.' },
+    'system-logs': { label: 'Nhật ký hệ thống', description: 'Thao tác quản trị và sự kiện hệ thống, tách biệt với nhật ký sinh viên.' },
     submissions: { label: 'Bài làm', description: 'Tra cứu câu trả lời và kết quả chấm của thí sinh.' },
     'recording-ops': { label: 'Vận hành audio', description: 'Theo dõi và xử lý queue xác minh bản ghi.' },
     'system-admin': { label: 'Quản trị hệ thống', description: 'Sức khỏe dịch vụ, lưu trữ MinIO và tra cứu CSDL.' },
@@ -745,13 +790,14 @@ export default function AdminDashboard() {
         { id: 'submissions', label: 'Bài làm', icon: LuClipboardList },
       ] },
       { label: 'HỆ THỐNG', items: [
-        { id: 'activity', label: 'Nhật ký thi', icon: LuHistory },
+        { id: 'activity', label: 'Nhật ký sinh viên', icon: LuHistory },
         { id: 'recording-ops', label: 'Vận hành audio', icon: LuActivity },
       ] },
       ...(user.role === 'ADMIN' ? [{ label: 'QUẢN TRỊ HỆ THỐNG', items: [
         { id: 'students' as const, label: 'Tài khoản sinh viên', icon: LuUsers },
         { id: 'proctors' as const, label: 'Tài khoản nhân sự', icon: LuUserRoundPlus },
         { id: 'system-admin' as const, label: 'Sức khỏe hệ thống', icon: LuActivity },
+        { id: 'system-logs' as const, label: 'Nhật ký hệ thống', icon: LuScrollText },
       ] }] : []),
     ]
     : [{ label: 'GIÁM THỊ', items: [
@@ -789,7 +835,7 @@ export default function AdminDashboard() {
   });
   const weekPeak = Math.max(1, ...weekSchedule.map((day) => day.count));
   const activeTabMeta = tabMeta[activeTab];
-  const activeGroup = activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : ['students', 'proctors', 'system-admin'].includes(activeTab) ? 'Quản trị hệ thống' : 'Quản trị';
+  const activeGroup = activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : ['students', 'proctors', 'system-admin', 'system-logs'].includes(activeTab) ? 'Quản trị hệ thống' : 'Quản trị';
 
   return (
     <main className="app-shell">
@@ -1133,7 +1179,7 @@ export default function AdminDashboard() {
           {activeTab === 'activity' && canOperateExams(user.role) ? (
             <>
               <section className="page-heading activity-page-heading">
-                <div><p className="eyebrow">GIÁM SÁT BÀI THI</p><h1>Nhật ký thi</h1><p className="muted">Các mốc thao tác trên máy sinh viên, sắp xếp mới nhất trước.</p></div>
+                <div><p className="eyebrow">GIÁM SÁT CA THI</p><h1>Nhật ký sinh viên</h1><p className="muted">Thao tác của sinh viên trong ca thi, sắp xếp mới nhất trước.</p></div>
                 <div className="activity-total"><strong>{activityTotal}</strong><span>sự kiện</span></div>
               </section>
               {activityError ? <div className="activity-error" role="alert">{activityError}</div> : null}
@@ -1162,6 +1208,39 @@ export default function AdminDashboard() {
                     <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" portal ariaLabel="Số nhật ký mỗi trang" value={String(activityPageSize)} onChange={(value) => { setActivityPageSize(Number(value)); setActivityPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label>
                   </div>
                 </> : <div className="activity-empty"><LuListChecks aria-hidden="true" /><strong>{activityLoading ? 'Đang tải nhật ký thi…' : 'Chưa có hoạt động thi'}</strong><span>{activityError || 'Sự kiện từ bài thi của sinh viên sẽ xuất hiện tại đây.'}</span></div>}
+              </section>
+            </>
+          ) : null}
+
+          {activeTab === 'system-logs' && user.role === 'ADMIN' ? (
+            <>
+              <section className="page-heading activity-page-heading">
+                <div><p className="eyebrow">QUẢN TRỊ HỆ THỐNG</p><h1>Nhật ký hệ thống</h1><p className="muted">Thao tác quản trị và sự kiện hệ thống, tách biệt với nhật ký sinh viên.</p></div>
+                <div className="activity-total"><strong>{systemLogTotal}</strong><span>sự kiện</span></div>
+              </section>
+              {systemLogError ? <div className="activity-error" role="alert">{systemLogError}</div> : null}
+              <section className="panel activity-log-panel" aria-label="Nhật ký hệ thống">
+                <section className="activity-toolbar activity-log-toolbar" aria-label="Lọc nhật ký hệ thống">
+                  <label className="activity-search"><LuSearch aria-hidden="true" /><input value={systemLogSearch} onChange={(event) => { setSystemLogSearch(event.target.value); setSystemLogPage(1); }} placeholder="Tìm quản trị viên, hành động, đối tượng hoặc lý do" aria-label="Tìm nhật ký hệ thống" /></label>
+                  <button className="button secondary activity-refresh" type="button" disabled={systemLogLoading} onClick={() => void loadSystemLogs()}><LuRefreshCw aria-hidden="true" />Làm mới</button>
+                </section>
+                {systemLogLoading && !systemLogs.length ? <div className="activity-empty">Đang tải nhật ký hệ thống…</div> : systemLogs.length ? <>
+                  <div className="session-table-scroll"><table className="session-table activity-table"><thead><tr><th>Thời điểm</th><th>Quản trị viên</th><th>Hành động</th><th>Đối tượng</th><th>Lý do</th><th>Kết quả</th></tr></thead><tbody>
+                    {systemLogs.map((log) => <tr key={log.id}>
+                      <td className="activity-time">{dateLabel(log.createdAt)}</td>
+                      <td className="session-table-name">{log.actorEmail}</td>
+                      <td><span className="activity-action exam">{systemLogActionLabels[log.action] ?? log.action}</span></td>
+                      <td><span>{log.bucket}</span><small className="activity-detail" title={log.objectKey}>{log.objectKey}</small></td>
+                      <td>{log.reason}</td>
+                      <td><span className={`activity-action ${log.result === 'DELETED' ? 'exam' : log.result === 'PENDING' ? '' : 'security-warning'}`}>{systemLogResultLabels[log.result] ?? log.result}</span></td>
+                    </tr>)}
+                  </tbody></table></div>
+                  <div className="session-table-pagination">
+                    <span className="session-pagination-summary">Hiển thị <strong>{(systemLogPage - 1) * systemLogPageSize + 1}–{Math.min(systemLogPage * systemLogPageSize, systemLogTotal)}</strong> trong <strong>{systemLogTotal}</strong> sự kiện</span>
+                    <div className="session-pagination-controls"><button type="button" disabled={systemLogPage <= 1 || systemLogLoading} onClick={() => setSystemLogPage((page) => page - 1)}>Trước</button><span>Trang <strong>{systemLogPage}</strong> / {Math.max(1, Math.ceil(systemLogTotal / systemLogPageSize))}</span><button type="button" disabled={systemLogPage >= Math.ceil(systemLogTotal / systemLogPageSize) || systemLogLoading} onClick={() => setSystemLogPage((page) => page + 1)}>Sau</button></div>
+                    <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" portal ariaLabel="Số nhật ký mỗi trang" value={String(systemLogPageSize)} onChange={(value) => { setSystemLogPageSize(Number(value)); setSystemLogPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label>
+                  </div>
+                </> : <div className="activity-empty"><LuListChecks aria-hidden="true" /><strong>{systemLogLoading ? 'Đang tải nhật ký hệ thống…' : 'Chưa có sự kiện hệ thống'}</strong><span>{systemLogError || 'Thao tác quản trị sẽ được ghi lại tại đây.'}</span></div>}
               </section>
             </>
           ) : null}
