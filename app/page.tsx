@@ -39,7 +39,6 @@ import StudentDirectory, { type Student, type StudentChanges } from '@/component
 import StudentCombobox from '@/components/StudentCombobox';
 import DropdownSelect from '@/components/DropdownSelect';
 import DataTable from '@/components/DataTable';
-import SubmissionDrawer, { submissionLabels } from '@/components/SubmissionDrawer';
 import SubmissionLibrary from '@/components/SubmissionLibrary';
 import RecordingOperations from '@/components/RecordingOperations';
 import SystemAdminConsole from '@/components/SystemAdminConsole';
@@ -57,7 +56,7 @@ type CandidateLock = { reason: string; lockedAt: string; lockedBy: string; locke
 type CandidateProgress = Candidate & {
   submissionId: string | null;
   submissionStatus: string | null;
-  examStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'DISCONNECTED' | 'SUBMITTED' | 'LOCKED';
+  examStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'LOCKED';
   connectionStatus: 'ONLINE' | 'OFFLINE' | 'UNKNOWN' | 'NOT_APPLICABLE';
   lastSeenAt: string | null;
   startedAt: string | null;
@@ -66,6 +65,7 @@ type CandidateProgress = Candidate & {
   reentryReason: string | null;
   lock?: CandidateLock | null;
   violationCount?: number;
+  reentryPending: boolean;
 };
 type CandidateRecordings = {
   submissionId: string | null;
@@ -74,7 +74,7 @@ type CandidateRecordings = {
   questionCount: number;
   recordings: Array<{ id: string; status: string; late: boolean }>;
 };
-type MonitorFilter = 'all' | 'NOT_STARTED' | 'IN_PROGRESS' | 'DISCONNECTED' | 'SUBMITTED' | 'LOCKED' | 'late' | 'missing';
+type MonitorFilter = 'all' | CandidateProgress['examStatus'] | 'late' | 'missing';
 type Session = {
   id: string; code: string; name: string; subject: string; startsAt: string; endsAt: string;
 
@@ -578,7 +578,7 @@ export default function AdminDashboard() {
   const progressCounts = currentProgressCandidates.reduce((counts, candidate) => {
     counts[candidate.examStatus] += 1;
     return counts;
-  }, { NOT_STARTED: 0, IN_PROGRESS: 0, DISCONNECTED: 0, SUBMITTED: 0, LOCKED: 0 });
+  }, { NOT_STARTED: 0, IN_PROGRESS: 0, SUBMITTED: 0, LOCKED: 0 });
   const monitorAudioTotals = canViewSubmissions ? currentProgressCandidates.reduce((totals, candidate) => {
     const audio = monitorAudioByCandidate[candidate.id];
     if (audio) {
@@ -1169,7 +1169,6 @@ export default function AdminDashboard() {
                     {hasProgressSnapshot && !progressError ? <div className="progress-summary" aria-label="Tổng quan tiến độ">
                       <div className="progress-summary-item"><span className="progress-summary-dot not-started" /><span>Chưa vào thi</span><strong>{progressCounts.NOT_STARTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot in-progress" /><span>Đang làm bài</span><strong>{progressCounts.IN_PROGRESS}</strong></div>
-                      <div className="progress-summary-item"><span className="progress-summary-dot disconnected" /><span>Mất kết nối</span><strong>{progressCounts.DISCONNECTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot submitted" /><span>Đã nộp</span><strong>{progressCounts.SUBMITTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot locked" /><span>Đã khóa</span><strong>{progressCounts.LOCKED}</strong></div>
                     </div> : null}
@@ -1177,21 +1176,22 @@ export default function AdminDashboard() {
                      {currentProgressCandidates.length ? <><div className="progress-table-card"><div className="progress-table-wrap"><table className="progress-table"><colgroup><col className="progress-col-index" /><col className="progress-col-name" /><col className="progress-col-student-id" /><col className="progress-col-status" /><col className="progress-col-started" /><col className="progress-col-action" /></colgroup><thead><tr><th>STT</th><th>Họ và tên</th><th>MSSV</th><th>Trạng thái bài thi</th><th>Bắt đầu</th><th>Thao tác</th></tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => {
                       const violationCount = candidate.violationCount ?? 0;
                       const canModerate = ['ADMIN', 'COUNCIL', 'PROCTOR'].includes(user.role);
-                      const canReenter = canModerate && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && candidate.examStatus === 'DISCONNECTED' && candidate.connectionStatus === 'OFFLINE';
+                      const lockedForReentry = candidate.examStatus === 'LOCKED' && candidate.submissionStatus === 'OPEN' && candidate.connectionStatus === 'OFFLINE';
+                      const canReenter = canModerate && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && lockedForReentry && !candidate.reentryPending;
                       const canUnlock = canModerate && Boolean(candidate.lock);
-                      const canLock = canModerate && !candidate.lock && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && (candidate.examStatus === 'IN_PROGRESS' || candidate.examStatus === 'DISCONNECTED');
+                      const canLock = canModerate && !candidate.lock && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && (candidate.examStatus === 'IN_PROGRESS' || lockedForReentry);
                       const lockTooltip = candidate.lock ? `Lý do: ${candidate.lock.reason}${candidate.lock.lockedByName || candidate.lock.lockedBy ? ` · Khóa bởi: ${candidate.lock.lockedByName ?? candidate.lock.lockedBy}` : ''}${candidate.lock.lockedAt ? ` · ${dateLabel(candidate.lock.lockedAt)}` : ''}` : undefined;
                       return <tr key={candidate.id}>
                       <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                       <td><div className="progress-student"><strong>{candidate.fullName}</strong></div></td>
                       <td className="progress-student-id">{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</td>
-                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'DISCONNECTED' ? 'Mất kết nối' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}<small className={`progress-violation-count ${violationCount > 0 ? 'has-violations' : ''}`}>Vi phạm: {violationCount}</small></div></td>
+                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && (candidate.connectionStatus === 'ONLINE' || candidate.connectionStatus === 'UNKNOWN') ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : 'Đang xác định'}</small> : null}{candidate.lock ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}<small className={`progress-violation-count ${violationCount > 0 ? 'has-violations' : ''}`}>Vi phạm: {violationCount}</small></div></td>
                        <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                        <td className="progress-reentry-cell">
-                         {candidate.reentryApprovedAt ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt {dateLabel(candidate.reentryApprovedAt)}</small> : null}
+                         {candidate.reentryPending ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt · Chờ sinh viên vào lại</small> : null}
                          {canReenter ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : null}
                          {canUnlock ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : canLock ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa máy</button> : null}
-                         {!candidate.reentryApprovedAt && !canReenter && !canUnlock && !canLock ? <span className="table-muted">—</span> : null}
+                         {!candidate.reentryPending && !canReenter && !canUnlock && !canLock ? <span className="table-muted">—</span> : null}
                        </td>
                     </tr>;
                     })}</tbody></table></div><div className="session-table-pagination progress-pagination">
