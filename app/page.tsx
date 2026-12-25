@@ -28,6 +28,7 @@ import {
   LuRotateCcw,
   LuScrollText,
   LuSearch,
+  LuShieldAlert,
   LuUserCheck,
   LuUserRoundPlus,
   LuUsers,
@@ -39,7 +40,6 @@ import StudentDirectory, { type Student, type StudentChanges } from '@/component
 import StudentCombobox from '@/components/StudentCombobox';
 import DropdownSelect from '@/components/DropdownSelect';
 import DataTable from '@/components/DataTable';
-import SubmissionDrawer, { submissionLabels } from '@/components/SubmissionDrawer';
 import SubmissionLibrary from '@/components/SubmissionLibrary';
 import RecordingOperations from '@/components/RecordingOperations';
 import SystemAdminConsole from '@/components/SystemAdminConsole';
@@ -88,6 +88,7 @@ type StudentActivityEntry = {
   sessionId: string | null; sessionCode: string | null; submissionId: string | null;
   action: string; source: 'SERVER' | 'CLIENT'; partIndex: number | null;
   sectionIndex: number | null; questionIndex: number | null; detail?: string | null; createdAt: string;
+  occurredAt: string | null;
 };
 const activityActionLabels: Record<string, string> = {
   STUDENT_LOGIN: 'Đăng nhập', EXAM_LIST_VIEWED: 'Mở danh sách ca', EXAM_STARTED: 'Bắt đầu bài thi',
@@ -111,6 +112,7 @@ const blockedKeyLabels: Record<string, string> = {
   PRINT_SCREEN: 'Print Screen', ALT_SPACE: 'Alt+Space',
 };
 const securityWarningActions = new Set(['WINDOW_FOCUS_LOST', 'BLOCKED_KEY_COMBINATION', 'EXAM_CLOSE_ATTEMPTED']);
+const ACTIVITY_FEED_PAGE_SIZE = 20;
 const activityDetailLabel = (detail: string) => blockedKeyLabels[detail] ?? detail;
 
 type SystemLogEntry = {
@@ -301,14 +303,20 @@ export default function AdminDashboard() {
   const [savingStaffRoleId, setSavingStaffRoleId] = useState('');
   const [students, setStudents] = useState<Student[]>([]);
   const [activityLogs, setActivityLogs] = useState<StudentActivityEntry[]>([]);
-  const [activityTotal, setActivityTotal] = useState(0);
-  const [activityPage, setActivityPage] = useState(1);
-  const [activityPageSize, setActivityPageSize] = useState(20);
+  const [activityNextCursor, setActivityNextCursor] = useState<string | null>(null);
+  const [activityTotal, setActivityTotal] = useState<number | null>(null);
   const [activitySearch, setActivitySearch] = useState('');
   const [activityAction, setActivityAction] = useState('');
   const [activitySessionId, setActivitySessionId] = useState('');
   const [activityLoading, setActivityLoading] = useState(false);
+  const [activityLoadingMore, setActivityLoadingMore] = useState(false);
   const [activityError, setActivityError] = useState('');
+  const [activityNewIds, setActivityNewIds] = useState<Set<string>>(new Set());
+  const [activityStream, setActivityStream] = useState<'connecting' | 'live' | 'reconnecting'>('connecting');
+  const activityLogsRef = useRef<StudentActivityEntry[]>([]);
+  const activityRequestRef = useRef(0);
+  const activityFlashTimeoutRef = useRef<number | undefined>(undefined);
+  const activityLiveRefreshRef = useRef<() => void>(() => {});
   const [systemLogs, setSystemLogs] = useState<SystemLogEntry[]>([]);
   const [systemLogTotal, setSystemLogTotal] = useState(0);
   const [systemLogPage, setSystemLogPage] = useState(1);
@@ -407,28 +415,119 @@ export default function AdminDashboard() {
     setSessionDetailOpen(false);
   }, [activeTab, user]);
 
-  const loadActivity = useCallback(async () => {
-    if (!canOperateExams(user?.role)) return;
-    setActivityLoading(true);
-    setActivityError('');
-    const params = new URLSearchParams({ page: String(activityPage), pageSize: String(activityPageSize) });
+  const activityQuery = useCallback((cursor?: string | null) => {
+    const params = new URLSearchParams({ pageSize: String(ACTIVITY_FEED_PAGE_SIZE) });
+    if (cursor) params.set('cursor', cursor);
     if (activitySearch.trim()) params.set('search', activitySearch.trim());
     if (activityAction) params.set('action', activityAction);
     if (activitySessionId) params.set('sessionId', activitySessionId);
+    return params.toString();
+  }, [activitySearch, activityAction, activitySessionId]);
+
+  const loadActivity = useCallback(async () => {
+    if (!canOperateExams(user?.role)) return;
+    const requestId = ++activityRequestRef.current;
+    setActivityLoading(true);
+    setActivityError('');
     try {
-      const result = await request<{ logs: StudentActivityEntry[]; total: number }>(`/api/v1/student-activity?${params.toString()}`);
+      const result = await request<{ logs: StudentActivityEntry[]; nextCursor: string | null; total: number | null }>(`/api/v1/student-activity?${activityQuery()}`);
+      if (requestId !== activityRequestRef.current) return;
+      activityLogsRef.current = result.logs;
       setActivityLogs(result.logs);
+      setActivityNextCursor(result.nextCursor);
       setActivityTotal(result.total);
+      setActivityNewIds(new Set());
     } catch (cause) {
+      if (requestId !== activityRequestRef.current) return;
       setActivityError(cause instanceof Error ? cause.message : 'Không tải được nhật ký thi.');
-    } finally { setActivityLoading(false); }
-  }, [user?.role, activityPage, activityPageSize, activitySearch, activityAction, activitySessionId]);
+    } finally {
+      if (requestId === activityRequestRef.current) setActivityLoading(false);
+    }
+  }, [user?.role, activityQuery]);
+
+  const loadMoreActivity = useCallback(async () => {
+    if (!canOperateExams(user?.role) || !activityNextCursor) return;
+    const requestId = activityRequestRef.current;
+    setActivityLoadingMore(true);
+    setActivityError('');
+    try {
+      const result = await request<{ logs: StudentActivityEntry[]; nextCursor: string | null; total: number | null }>(`/api/v1/student-activity?${activityQuery(activityNextCursor)}`);
+      if (requestId !== activityRequestRef.current) return;
+      const existingIds = new Set(activityLogsRef.current.map((log) => log.id));
+      const older = result.logs.filter((log) => !existingIds.has(log.id));
+      const merged = [...activityLogsRef.current, ...older];
+      activityLogsRef.current = merged;
+      setActivityLogs(merged);
+      setActivityNextCursor(result.nextCursor);
+      if (result.total != null) setActivityTotal(result.total);
+    } catch (cause) {
+      if (requestId !== activityRequestRef.current) return;
+      setActivityError(cause instanceof Error ? cause.message : 'Không tải được nhật ký thi.');
+    } finally {
+      setActivityLoadingMore(false);
+    }
+  }, [user?.role, activityNextCursor, activityQuery]);
+
+  const refreshActivityLive = useCallback(async () => {
+    if (!canOperateExams(user?.role)) return;
+    const requestId = activityRequestRef.current;
+    try {
+      const result = await request<{ logs: StudentActivityEntry[]; nextCursor: string | null; total: number | null }>(`/api/v1/student-activity?${activityQuery()}`);
+      if (requestId !== activityRequestRef.current) return;
+      const existingIds = new Set(activityLogsRef.current.map((log) => log.id));
+      const incoming = result.logs.filter((log) => !existingIds.has(log.id));
+      if (incoming.length) {
+        const merged = [...incoming, ...activityLogsRef.current];
+        activityLogsRef.current = merged;
+        setActivityLogs(merged);
+        setActivityNewIds(new Set(incoming.map((log) => log.id)));
+        window.clearTimeout(activityFlashTimeoutRef.current);
+        activityFlashTimeoutRef.current = window.setTimeout(() => setActivityNewIds(new Set()), 2500);
+      }
+      if (result.total != null) setActivityTotal(result.total);
+      setActivityError('');
+    } catch {
+      // Giữ nguyên dữ liệu đã tải; tín hiệu trực tiếp sẽ kích hoạt lại lần thử sau.
+    }
+  }, [user?.role, activityQuery]);
+
+  useEffect(() => {
+    activityLiveRefreshRef.current = () => void refreshActivityLive();
+  }, [refreshActivityLive]);
 
   useEffect(() => {
     if (activeTab !== 'activity' || !canOperateExams(user?.role)) return;
     const timeout = window.setTimeout(() => void loadActivity(), activitySearch ? 250 : 0);
     return () => window.clearTimeout(timeout);
   }, [activeTab, user?.role, loadActivity, activitySearch]);
+
+  useEffect(() => {
+    if (activeTab !== 'activity' || !canOperateExams(user?.role)) return;
+    setActivityStream('connecting');
+    const stream = new EventSource(`${API}/api/v1/student-activity/stream`, { withCredentials: true });
+    let debounce = 0;
+    let opened = false;
+    const scheduleRefresh = () => {
+      window.clearTimeout(debounce);
+      debounce = window.setTimeout(() => activityLiveRefreshRef.current(), 500);
+    };
+    stream.addEventListener('ready', () => {
+      setActivityStream('live');
+      if (opened) scheduleRefresh();
+      opened = true;
+    });
+    stream.addEventListener('activity', () => {
+      setActivityStream('live');
+      scheduleRefresh();
+    });
+    stream.onerror = () => setActivityStream('reconnecting');
+    return () => {
+      window.clearTimeout(debounce);
+      stream.close();
+    };
+  }, [activeTab, user?.role]);
+
+  useEffect(() => () => window.clearTimeout(activityFlashTimeoutRef.current), []);
 
   const loadSystemLogs = useCallback(async () => {
     if (user?.role !== 'ADMIN') return;
@@ -454,10 +553,6 @@ export default function AdminDashboard() {
     const pageCount = Math.max(1, Math.ceil(systemLogTotal / systemLogPageSize));
     if (systemLogPage > pageCount) setSystemLogPage(pageCount);
   }, [systemLogTotal, systemLogPage, systemLogPageSize]);
-  useEffect(() => {
-    const pageCount = Math.max(1, Math.ceil(activityTotal / activityPageSize));
-    if (activityPage > pageCount) setActivityPage(pageCount);
-  }, [activityTotal, activityPage, activityPageSize]);
 
   useEffect(() => {
     if (!notice) return;
@@ -918,6 +1013,8 @@ export default function AdminDashboard() {
   if (loading && !user) return <main className="center-state">Đang kiểm tra phiên đăng nhập…</main>;
   if (!user) return <main className="center-state">Đang chuyển đến trang đăng nhập…</main>;
 
+  const activitySecurityCount = activityLogs.reduce((count, log) => count + (securityWarningActions.has(log.action) ? 1 : 0), 0);
+
   const tabMeta: Record<WorkspaceTab, { label: string; description: string }> = {
     overview: { label: 'Tổng quan', description: 'Tóm tắt tình hình các ca thi.' },
     sessions: { label: 'Ca thi', description: 'Theo dõi lịch, roster và tiến độ từng ca.' },
@@ -1335,20 +1432,25 @@ export default function AdminDashboard() {
             <>
               <section className="page-heading activity-page-heading">
                 <div><p className="eyebrow">GIÁM SÁT CA THI</p><h1>Nhật ký sinh viên</h1><p className="muted">Thao tác của sinh viên trong ca thi, sắp xếp mới nhất trước.</p></div>
-                <div className="activity-total"><strong>{activityTotal}</strong><span>sự kiện</span></div>
+                <div className="activity-heading-tools">
+                  <span className={`activity-live-badge ${activityStream}`} role="status"><i aria-hidden="true" />{activityStream === 'live' ? 'Trực tiếp' : activityStream === 'connecting' ? 'Đang kết nối…' : 'Đang kết nối lại…'}</span>
+                  <div className="activity-total"><strong>{activityTotal ?? activityLogs.length}</strong><span>{activityTotal != null ? 'sự kiện' : 'sự kiện đã tải'}</span></div>
+                </div>
               </section>
+              {activityStream === 'reconnecting' ? <div className="activity-stream-note" role="status">Mất kết nối trực tiếp — đang thử lại…</div> : null}
               {activityError ? <div className="activity-error" role="alert">{activityError}</div> : null}
               <section className="panel activity-log-panel" aria-label="Nhật ký hoạt động thi">
                 <section className="activity-toolbar activity-log-toolbar" aria-label="Lọc nhật ký thi">
-                  <label className="activity-search"><LuSearch aria-hidden="true" /><input value={activitySearch} onChange={(event) => { setActivitySearch(event.target.value); setActivityPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc mã ca" aria-label="Tìm nhật ký" /></label>
-                  <DropdownSelect ariaLabel="Lọc theo hoạt động" value={activityAction} onChange={(value) => { setActivityAction(value); setActivityPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
-                  <DropdownSelect ariaLabel="Lọc theo ca thi" value={activitySessionId} onChange={(value) => { setActivitySessionId(value); setActivityPage(1); }} options={[{ value: '', label: 'Tất cả ca thi' }, ...sessions.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}`, searchText: `${item.code} ${item.name}` }))]} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
+                  <label className="activity-search"><LuSearch aria-hidden="true" /><input value={activitySearch} onChange={(event) => setActivitySearch(event.target.value)} placeholder="Tìm sinh viên, MSSV hoặc mã ca" aria-label="Tìm nhật ký" /></label>
+                  <DropdownSelect ariaLabel="Lọc theo hoạt động" value={activityAction} onChange={(value) => setActivityAction(value)} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
+                  <DropdownSelect ariaLabel="Lọc theo ca thi" value={activitySessionId} onChange={(value) => setActivitySessionId(value)} options={[{ value: '', label: 'Tất cả ca thi' }, ...sessions.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}`, searchText: `${item.code} ${item.name}` }))]} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
                   <button className="button secondary activity-refresh" type="button" disabled={activityLoading} onClick={() => void loadActivity()}><LuRefreshCw aria-hidden="true" />Làm mới</button>
+                  {activitySecurityCount > 0 ? <span className="activity-security-chip"><LuShieldAlert aria-hidden="true" />{activitySecurityCount} cảnh báo vi phạm</span> : null}
                 </section>
                 {activityLoading && !activityLogs.length ? <div className="activity-empty">Đang tải nhật ký thi…</div> : activityLogs.length ? <>
                   <div className="session-table-scroll"><table className="session-table activity-table"><thead><tr><th>Thời điểm</th><th>Sinh viên</th><th>MSSV</th><th>Ca thi</th><th>Hoạt động</th><th>Vị trí</th><th>Nguồn</th></tr></thead><tbody>
-                    {activityLogs.map((log) => <tr key={log.id}>
-                      <td className="activity-time">{dateLabel(log.createdAt)}</td>
+                    {activityLogs.map((log) => <tr key={log.id} className={activityNewIds.has(log.id) ? 'activity-row-new' : undefined}>
+                      <td className="activity-time">{dateLabel(log.occurredAt ?? log.createdAt)}</td>
                       <td className="session-table-name">{log.studentName || 'Tài khoản đã xóa'}</td>
                       <td>{log.studentId || '—'}</td>
                       <td>{log.sessionCode || '—'}</td>
@@ -1358,9 +1460,11 @@ export default function AdminDashboard() {
                     </tr>)}
                   </tbody></table></div>
                   <div className="session-table-pagination">
-                    <span className="session-pagination-summary">Hiển thị <strong>{(activityPage - 1) * activityPageSize + 1}–{Math.min(activityPage * activityPageSize, activityTotal)}</strong> trong <strong>{activityTotal}</strong> sự kiện</span>
-                    <div className="session-pagination-controls"><button type="button" disabled={activityPage <= 1 || activityLoading} onClick={() => setActivityPage((page) => page - 1)}>Trước</button><span>Trang <strong>{activityPage}</strong> / {Math.max(1, Math.ceil(activityTotal / activityPageSize))}</span><button type="button" disabled={activityPage >= Math.ceil(activityTotal / activityPageSize) || activityLoading} onClick={() => setActivityPage((page) => page + 1)}>Sau</button></div>
-                    <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" portal ariaLabel="Số nhật ký mỗi trang" value={String(activityPageSize)} onChange={(value) => { setActivityPageSize(Number(value)); setActivityPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label>
+                    <span className="session-pagination-summary">Đã tải <strong>{activityLogs.length}</strong>{activityTotal != null ? <> trong tổng <strong>{activityTotal}</strong></> : null} sự kiện</span>
+                    <div className="session-pagination-controls">
+                      {!activityNextCursor && !activityLoading ? <span>Đã hiển thị toàn bộ sự kiện phù hợp.</span> : null}
+                      <button type="button" className="activity-load-more" disabled={!activityNextCursor || activityLoading || activityLoadingMore} onClick={() => void loadMoreActivity()}>{activityLoadingMore ? 'Đang tải…' : 'Tải thêm sự kiện cũ hơn'}</button>
+                    </div>
                   </div>
                 </> : <div className="activity-empty"><LuListChecks aria-hidden="true" /><strong>{activityLoading ? 'Đang tải nhật ký thi…' : 'Chưa có hoạt động thi'}</strong><span>{activityError || 'Sự kiện từ bài thi của sinh viên sẽ xuất hiện tại đây.'}</span></div>}
               </section>

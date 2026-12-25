@@ -914,6 +914,20 @@
 .activity-source{display:inline-flex;padding:4px 7px;border-radius:999px;background:#f0f3f1;color:#64766c;font-size:9px;font-weight:600;white-space:nowrap}
 .activity-source.client{background:#eaf4ef;color:#26705c}
 .activity-source.server{background:#edf1f5;color:#5d7080}
+.activity-heading-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.activity-live-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid #cfe3d8;border-radius:999px;background:#eef7f2;color:#2c6e57;font-size:10px;font-weight:700;white-space:nowrap}
+.activity-live-badge i{width:7px;height:7px;border-radius:50%;background:#31846f;animation:activity-live-pulse 1.6s ease-in-out infinite}
+.activity-live-badge.reconnecting{border-color:#ecd3cd;background:#fdf3f1;color:#a44336}
+.activity-live-badge.reconnecting i{background:#c65c50;animation:none}
+.activity-live-badge.connecting{border-color:#dfe5e1;background:#f4f6f5;color:#758a80}
+.activity-live-badge.connecting i{background:#8a9a90;animation:none}
+@keyframes activity-live-pulse{0%,100%{box-shadow:0 0 0 0 rgba(49,132,111,.45)}50%{box-shadow:0 0 0 5px rgba(49,132,111,0)}}
+.activity-stream-note{margin:0 0 10px;padding:8px 12px;border:1px solid #eadfc8;border-radius:8px;background:#fdf8ec;color:#8d691b;font-size:11px}
+.activity-security-chip{grid-column:1 / -1;justify-self:start;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid #f0c9c2;border-radius:999px;background:#fdeeee;color:#a63b32;font-size:10px;font-weight:700;white-space:nowrap}
+.activity-security-chip svg{width:13px;height:13px}
+.activity-load-more{min-width:0!important;padding:0 14px!important;white-space:nowrap}
+.activity-row-new td{animation:activity-row-flash 2.4s ease-out}
+@keyframes activity-row-flash{0%{background-color:#fbf0cf}100%{background-color:transparent}}
 .activity-empty{display:flex;min-height:220px;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:28px;color:#7a8c82;text-align:center;font-size:11px}
 .activity-empty svg{width:26px;height:26px;color:#79a594}
 .activity-empty strong{color:#344a3f;font-size:12px}
