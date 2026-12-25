@@ -35,6 +35,10 @@ export default function ExamPackagePage() {
           window.location.assign('/login');
           return;
         }
+        if (authBody.user.role === 'PROCTOR') {
+          setError('Chỉ Hội đồng thi hoặc Quản trị viên được xem đề đã nạp của ca thi.');
+          return;
+        }
         setUser(authBody.user as User);
 
         const response = await fetch(`${API}/api/v1/exam-sessions/${encodeURIComponent(sessionId)}/exam-package`, {
@@ -96,7 +100,6 @@ export default function ExamPackagePage() {
         <header className="topbar">
           <div><span className="crumb">Điều hành</span><span className="crumb-sep">/</span><strong>Ca thi</strong><span className="crumb-sep">/</span><strong>Xem đề</strong></div>
           <div className="top-actions">
-            {user ? <span className="role-chip">{user.role === 'ADMIN' ? 'QUẢN TRỊ VIÊN' : user.role === 'COUNCIL' ? 'HỘI ĐỒNG' : 'GIÁM THỊ'}</span> : null}
             <button className="button secondary compact icon-action" type="button" aria-label="Làm mới" title="Làm mới" onClick={() => window.location.reload()}><LuRefreshCw aria-hidden="true" /><span>Làm mới</span></button>
           </div>
         </header>

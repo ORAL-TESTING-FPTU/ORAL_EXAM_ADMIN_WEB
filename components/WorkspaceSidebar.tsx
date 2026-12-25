@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { LuChevronDown, LuLogOut } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 
-export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'proctors' | 'students' | 'activity' | 'system-logs' | 'submissions' | 'recording-ops' | 'system-admin';
+export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'exam-terms' | 'proctors' | 'students' | 'activity' | 'system-logs' | 'submissions' | 'recording-ops' | 'system-admin';
 
 export type WorkspaceSidebarItem = {
   id: WorkspaceTab;
@@ -38,13 +38,6 @@ export default function WorkspaceSidebar({
   useEffect(() => {
     if (activeSection) setCollapsedSections((current) => current[activeSection] ? { ...current, [activeSection]: false } : current);
   }, [activeTab, activeSection]);
-  const roleLabel = user.role === 'ADMIN'
-    ? 'Quản trị viên'
-    : user.role === 'COUNCIL'
-      ? 'Hội đồng'
-      : user.role === 'PROCTOR'
-        ? 'Giám thị'
-        : user.role;
 
   return (
     <aside className="sidebar">
@@ -102,7 +95,6 @@ export default function WorkspaceSidebar({
         <div className="avatar" aria-hidden="true">{user.fullName.slice(0, 1).toUpperCase()}</div>
         <div className="identity">
           <strong>{user.fullName}</strong>
-          <small>{roleLabel}</small>
         </div>
         <button
           className="icon-button"

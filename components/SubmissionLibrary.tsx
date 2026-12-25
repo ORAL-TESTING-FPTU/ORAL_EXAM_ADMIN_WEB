@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LuClipboardList, LuDownload, LuHeadphones, LuRefreshCw, LuSearch, LuX } from 'react-icons/lu';
+import { LuCheck, LuClipboardList, LuCopy, LuDownload, LuHeadphones, LuMic, LuMinus, LuPenLine, LuRefreshCw, LuSearch, LuX } from 'react-icons/lu';
 import DropdownSelect from '@/components/DropdownSelect';
 import DataTable from '@/components/DataTable';
 import { plainText } from '@/utils/plainText';
@@ -96,6 +96,14 @@ function formatSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function initials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '–';
+  const first = words[0][0] ?? '';
+  const last = words.length > 1 ? words[words.length - 1][0] ?? '' : '';
+  return (first + last).toLocaleUpperCase('vi');
+}
+
 export default function SubmissionLibrary({ sessions, candidateView, onClose }: { sessions: SessionOption[]; candidateView?: { sessionId: string; candidateId: string; name: string }; onClose?: () => void }) {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -117,6 +125,7 @@ export default function SubmissionLibrary({ sessions, candidateView, onClose }: 
   const [detail, setDetail] = useState<SubmissionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [copied, setCopied] = useState(false);
   const [audioUrls, setAudioUrls] = useState<Record<string, string>>({});
   const audioUrlsRef = useRef<Record<string, string>>({});
 
@@ -242,30 +251,40 @@ export default function SubmissionLibrary({ sessions, candidateView, onClose }: 
     } catch (reason) { setDetailError(reason instanceof Error ? reason.message : 'Không tải được audio.'); }
   }
 
+  async function copyReceipt(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setDetailError('Không sao chép được mã biên nhận.');
+    }
+  }
+
   return <>
     {!candidateView ? <><section className="page-heading submission-page-heading">
       <div><p className="eyebrow">BÀI THI THÍ SINH</p><h1>Bài làm</h1><p className="muted">Xem bài đã nộp và câu trả lời của sinh viên theo từng ca thi.</p></div>
-      <div className="activity-total"><strong>{total}</strong><span>bài làm</span></div>
+      <div className="activity-total"><strong>{total.toLocaleString('vi-VN')}</strong><span>bài làm</span></div>
     </section>
     {error ? <div className="activity-error" role="alert">{error}</div> : null}
     <section className="panel submission-library-panel" aria-label="Danh sách bài làm">
       <section className="activity-toolbar submission-toolbar" aria-label="Lọc bài làm">
         <label className="activity-search"><LuSearch aria-hidden="true" /><input value={searchInput} onChange={(event) => { setSearchInput(event.target.value); setPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc ca thi" aria-label="Tìm bài làm" /></label>
-        <DropdownSelect ariaLabel="Lọc trạng thái nộp" value={submissionStatus} onChange={(value) => { setSubmissionStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái nộp' }, ...Object.entries(submissionLabels).filter(([value]) => value !== 'OPEN').map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái nộp" />
-        <DropdownSelect ariaLabel="Lọc theo ca thi" value={sessionId} onChange={(value) => { setSessionId(value); setPage(1); }} options={sessionOptions} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
+        <DropdownSelect portal ariaLabel="Lọc trạng thái nộp" value={submissionStatus} onChange={(value) => { setSubmissionStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái nộp' }, ...Object.entries(submissionLabels).filter(([value]) => value !== 'OPEN').map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái nộp" />
+        <DropdownSelect portal ariaLabel="Lọc theo ca thi" value={sessionId} onChange={(value) => { setSessionId(value); setPage(1); }} options={sessionOptions} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
         <button className="button secondary activity-refresh" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button>
       </section>
       {loading && !rows.length ? <div className="activity-empty">Đang tải danh sách bài làm…</div> : rows.length ? <>
         <DataTable ariaLabel="Danh sách bài làm"><thead><tr><th>Thí sinh</th><th>Ca thi / mã đề</th><th>Đã trả lời</th><th>Trạng thái nộp</th><th /></tr></thead><tbody>
           {rows.map((row) => <tr key={row.id}>
-            <td><div className="submission-student"><strong>{row.fullName}</strong><span>{row.studentUsername ?? row.candidateRef} · {row.candidateRef}</span></div></td>
+            <td><div className="submission-student"><strong>{row.fullName}</strong><span>{row.studentUsername ?? row.candidateRef}{row.studentUsername && row.studentUsername !== row.candidateRef ? ` · ${row.candidateRef}` : ''}</span></div></td>
             <td><div className="submission-session"><strong>{row.sessionCode} · {row.sessionName}</strong><span>{row.sessionSubject}{row.examCode ? ` · ${row.examCode}` : ''}</span></div></td>
             <td><span className="submission-answer-count">{row.answeredCount} câu <small>({row.writtenCount} viết · {row.audioCount} nói)</small></span></td>
             <td><span className={`submission-state ${row.submissionStatus.toLowerCase()}`}>{submissionLabels[row.submissionStatus] ?? row.submissionStatus}</span></td>
              <td><button className="button secondary submission-open" type="button" onClick={() => setSelectedId(row.id)}><LuClipboardList aria-hidden="true" />Xem bài làm</button></td>
           </tr>)}
         </tbody></DataTable>
-        <div className="session-table-pagination"><span className="session-pagination-summary">Hiển thị <strong>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)}</strong> trong <strong>{total}</strong> bài làm</span><div className="session-pagination-controls"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>Trước</button><span>Trang <strong>{page}</strong> / {pageCount}</span><button type="button" disabled={page >= pageCount || loading} onClick={() => setPage((value) => value + 1)}>Sau</button></div><label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số bài làm mỗi trang" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1); }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label></div>
+        {pageCount > 1 ? <div className="session-table-pagination"><span className="session-pagination-summary">Hiển thị <strong>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)}</strong> trong <strong>{total}</strong> bài làm</span><div className="session-pagination-controls"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>Trước</button><span>Trang <strong>{page}</strong> / {pageCount}</span><button type="button" disabled={page >= pageCount || loading} onClick={() => setPage((value) => value + 1)}>Sau</button></div><label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" portal ariaLabel="Số bài làm mỗi trang" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1); }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label></div> : null}
       </> : <div className="activity-empty"><LuClipboardList aria-hidden="true" /><strong>{error ? 'Không thể tải bài làm' : 'Chưa có bài làm phù hợp'}</strong><span>{error ? 'Kiểm tra backend rồi chọn Làm mới.' : 'Các bài làm phát sinh trong ca thi sẽ xuất hiện tại đây.'}</span></div>}
     </section>
 
@@ -273,27 +292,52 @@ export default function SubmissionLibrary({ sessions, candidateView, onClose }: 
 
     {(selectedId || candidateView) && typeof document !== 'undefined' ? createPortal(<div className="submission-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDetail(); }}>
       <section className="submission-drawer" role="dialog" aria-modal="true" aria-label="Chi tiết bài làm">
-        <header className="submission-drawer-head"><div><p className="eyebrow">CHI TIẾT BÀI LÀM</p><h2>{detail?.submission.candidate.fullName ?? candidateView?.name ?? (detailLoading ? 'Đang tải bài làm…' : 'Bài làm')}</h2>{detail ? <p>{detail.submission.candidate.studentUsername ?? detail.submission.candidate.candidateRef} · {detail.submission.session.code} · {detail.submission.session.name}</p> : null}</div><button className="icon-button" type="button" aria-label="Đóng chi tiết" onClick={closeDetail}><LuX aria-hidden="true" /></button></header>
+        <header className="submission-drawer-head">
+          <div className="submission-drawer-id">
+            <span className="submission-avatar" aria-hidden="true">{initials(detail?.submission.candidate.fullName ?? candidateView?.name ?? '…')}</span>
+            <div><h2>{detail?.submission.candidate.fullName ?? candidateView?.name ?? (detailLoading ? 'Đang tải bài làm…' : 'Bài làm')}</h2>{detail ? <p>{detail.submission.candidate.studentUsername ?? detail.submission.candidate.candidateRef} · {detail.submission.session.code} · {detail.submission.session.name}</p> : null}</div>
+          </div>
+          <div className="submission-drawer-side">
+            {detail ? <span className={`submission-state ${detail.submission.status.toLowerCase()}`}>{submissionLabels[detail.submission.status] ?? detail.submission.status}</span> : null}
+            <button className="icon-button" type="button" aria-label="Đóng chi tiết" onClick={closeDetail}><LuX aria-hidden="true" /></button>
+          </div>
+        </header>
         {candidateView ? <div className="submission-live-tools"><span>{refreshedAt ? `Cập nhật ${formatDate(refreshedAt.toISOString())}` : 'Đáp án đã lưu trên server'} · Tự làm mới mỗi 10 giây</span><button className="button secondary compact" type="button" onClick={() => setDetailRefresh((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button></div> : null}
         {candidateLoading ? <div className="activity-empty">Đang tìm bài làm…</div> : candidateError ? <div className="activity-empty">{candidateError}</div> : null}
         {detailError ? <div className="activity-error submission-detail-error" role="alert">{detailError}</div> : null}
          {detailLoading ? <div className="activity-empty">Đang tải câu trả lời…</div> : detail ? <>
           <div className="submission-detail-summary">
-            <div><span>Nộp bài</span><strong className={`submission-state ${detail.submission.status.toLowerCase()}`}>{submissionLabels[detail.submission.status] ?? detail.submission.status}</strong></div>
-            <div><span>Câu có dữ liệu trên server</span><strong>{detail.answerSummary.answeredCount} / {detail.answerSummary.questionCount} câu</strong></div>
-            {detail.submission.receiptId ? <div className="submission-receipt"><span>Mã biên nhận</span><strong>{detail.submission.receiptId}</strong><small>{formatDate(detail.submission.submittedAt)}</small></div> : null}
+            <div className="submission-meta-cell">
+              <span title="Câu có dữ liệu trên server">Câu có dữ liệu</span>
+              <strong>{detail.answerSummary.answeredCount} / {detail.answerSummary.questionCount}</strong>
+              <span className="submission-progress" role="img" aria-label={`${detail.answerSummary.answeredCount} trên ${detail.answerSummary.questionCount} câu có dữ liệu trên server`}><i style={{ width: `${detail.answerSummary.questionCount ? Math.round(detail.answerSummary.answeredCount / detail.answerSummary.questionCount * 100) : 0}%` }} /></span>
+            </div>
+            {detail.submission.receiptId ? <div className="submission-meta-cell submission-receipt">
+              <span>Biên nhận</span>
+              <strong title={detail.submission.receiptId}>{detail.submission.receiptId}</strong>
+              <button className="submission-copy" type="button" aria-label="Sao chép mã biên nhận" onClick={() => void copyReceipt(detail.submission.receiptId as string)}>{copied ? <LuCheck aria-hidden="true" /> : <LuCopy aria-hidden="true" />}</button>
+            </div> : null}
+            <div className="submission-meta-cell submission-meta-time">
+              <span>{detail.submission.receiptId ? 'Nộp lúc' : 'Bắt đầu'}</span>
+              <strong>{formatDate(detail.submission.receiptId ? detail.submission.submittedAt : detail.submission.startedAt)}</strong>
+            </div>
+            {candidateView ? <small className="submission-live-note"><i aria-hidden="true" />Tự cập nhật mỗi 10 giây</small> : null}
           </div>
-          <div className="submission-question-list">{detail.exam.parts.map((part, partIndex) => <section className="submission-part" key={`${part.title}-${partIndex}`}><header><span>PHẦN {String(partIndex + 1).padStart(2, '0')}</span><h3>{part.title}</h3></header>
-            {part.sections.map((section, sectionIndex) => <div className="submission-section" key={`${section.title}-${sectionIndex}`}><div className="submission-section-head"><strong>{section.title}</strong>{section.instructions ? <span>{plainText(section.instructions)}</span> : null}</div>
-              {section.items.map((question) => <article className="submission-question" key={question.sourceId}>
-                 <div className="submission-question-head"><span>Câu {question.itemNo}</span><span>{question.responseMode === 'SPEAK_ALOUD' ? 'Nói' : 'Viết'}</span></div>
-                {question.promptText ? <p className="submission-prompt">{plainText(question.promptText)}</p> : null}
-                {question.answer.written ? <div className="submission-written-answer"><small>CÂU TRẢ LỜI VIẾT · {formatDate(question.answer.written.updatedAt)}</small><pre>{question.answer.written.text || 'Sinh viên để trống câu trả lời.'}</pre></div> : null}
-                {question.answer.recordings.length ? <div className="submission-audio-answers"><small>BẢN GHI ÂM</small>{question.answer.recordings.map((recording) => <div className="submission-audio-row" key={recording.id}><span className={`recording-status ${recording.status.toLowerCase()}`}>{recordingLabels[recording.status] ?? recording.status}{recording.selected ? ' · Bản được chọn' : ''}</span><span>{formatDate(recording.recordedAt)} · {formatDuration(recording.durationMs)} · {formatSize(recording.byteSize)}</span><button className="button secondary" type="button" disabled={recording.status !== 'VERIFIED'} onClick={() => void getAudioUrl(recording).catch((reason: unknown) => setDetailError(reason instanceof Error ? reason.message : 'Không tải được audio.'))}><LuHeadphones aria-hidden="true" />Nghe</button><button className="button secondary icon-button" type="button" aria-label="Tải audio" disabled={recording.status !== 'VERIFIED'} onClick={() => void downloadAudio(recording)}><LuDownload aria-hidden="true" /></button>{audioUrls[recording.id] ? <audio controls preload="metadata" src={audioUrls[recording.id]}>Trình duyệt không hỗ trợ audio.</audio> : null}</div>)}</div> : null}
-                {!question.answer.written && !question.answer.recordings.length ? <div className="submission-no-answer">Chưa có câu trả lời được lưu cho câu này.</div> : null}
-              </article>)}
-            </div>)}
-          </section>)}</div>
+          <div className="submission-question-list">{detail.exam.parts.map((part, partIndex) => {
+            const partQuestions = part.sections.reduce((count, section) => count + section.items.length, 0);
+            return <section className="submission-part" key={`${part.title}-${partIndex}`}>
+              <header><span className="submission-part-no">{String(partIndex + 1).padStart(2, '0')}</span><h3>{part.title}</h3><span className="submission-part-count">{partQuestions} câu</span></header>
+              {part.sections.map((section, sectionIndex) => <div className="submission-section" key={`${section.title}-${sectionIndex}`}><div className="submission-section-head"><strong>{section.title}</strong>{section.instructions ? <span>{plainText(section.instructions)}</span> : null}</div>
+                {section.items.map((question) => <article className="submission-question" key={question.sourceId}>
+                  <div className="submission-question-head"><span className="submission-question-no">Câu {question.itemNo}</span><span className={`submission-mode ${question.responseMode === 'SPEAK_ALOUD' ? 'speak' : 'write'}`}>{question.responseMode === 'SPEAK_ALOUD' ? <LuMic aria-hidden="true" /> : <LuPenLine aria-hidden="true" />}{question.responseMode === 'SPEAK_ALOUD' ? 'Nói' : 'Viết'}</span></div>
+                  {question.promptText ? <p className="submission-prompt">{plainText(question.promptText)}</p> : null}
+                  {question.answer.written ? <div className="submission-written-answer"><small>CÂU TRẢ LỜI VIẾT · {formatDate(question.answer.written.updatedAt)}</small><pre>{question.answer.written.text || 'Sinh viên để trống câu trả lời.'}</pre></div> : null}
+                  {question.answer.recordings.length ? <div className="submission-audio-answers"><small>BẢN GHI ÂM</small>{question.answer.recordings.map((recording) => <div className="submission-audio-row" key={recording.id}><span className={`recording-status ${recording.status.toLowerCase()}`}>{recordingLabels[recording.status] ?? recording.status}{recording.selected ? ' · Bản được chọn' : ''}</span><span>{formatDate(recording.recordedAt)} · {formatDuration(recording.durationMs)} · {formatSize(recording.byteSize)}</span><button className="button secondary" type="button" disabled={recording.status !== 'VERIFIED'} onClick={() => void getAudioUrl(recording).catch((reason: unknown) => setDetailError(reason instanceof Error ? reason.message : 'Không tải được audio.'))}><LuHeadphones aria-hidden="true" />Nghe</button><button className="button secondary icon-button" type="button" aria-label="Tải audio" disabled={recording.status !== 'VERIFIED'} onClick={() => void downloadAudio(recording)}><LuDownload aria-hidden="true" /></button>{audioUrls[recording.id] ? <audio controls preload="metadata" src={audioUrls[recording.id]}>Trình duyệt không hỗ trợ audio.</audio> : null}</div>)}</div> : null}
+                  {!question.answer.written && !question.answer.recordings.length ? <div className="submission-no-answer"><LuMinus aria-hidden="true" />Chưa có câu trả lời được lưu cho câu này.</div> : null}
+                </article>)}
+              </div>)}
+            </section>;
+          })}</div>
         </> : null}
       </section>
     </div>, document.body) : null}

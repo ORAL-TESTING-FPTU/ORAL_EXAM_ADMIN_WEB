@@ -1,0 +1,84 @@
+export type ExamWave = {
+  id: string; termId: string; code: string; name: string; kind: string;
+  startsAt: string; endsAt: string; sortOrder: number; sessionCount: number;
+};
+
+export type ExamTerm = {
+  id: string; code: string; season: 'SP' | 'SU' | 'FA'; year: number; name: string;
+  startsAt: string; endsAt: string; sessionCount: number; waves: ExamWave[];
+};
+
+export const SEASON_LABELS: Record<string, string> = { SP: 'Spring', SU: 'Summer', FA: 'Fall' };
+export const WAVE_KIND_LABELS: Record<string, string> = {
+  PRACTICAL: 'Thi thực hành',
+  FINAL: 'Thi kết thúc học phần',
+  RETAKE: 'Thi lại / cải thiện',
+  CUSTOM: 'Đợt khác',
+};
+export const WAVE_KIND_OPTIONS = [
+  { value: 'PRACTICAL', label: 'Thi thực hành (PE)' },
+  { value: 'FINAL', label: 'Thi kết thúc học phần (FE)' },
+  { value: 'RETAKE', label: 'Thi lại / cải thiện (RE)' },
+  { value: 'CUSTOM', label: 'Đợt khác' },
+];
+
+export type WaveState = 'open' | 'upcoming' | 'closed';
+export function waveState(wave: { startsAt: string; endsAt: string }, now = Date.now()): WaveState {
+  if (now < new Date(wave.startsAt).getTime()) return 'upcoming';
+  if (now > new Date(wave.endsAt).getTime()) return 'closed';
+  return 'open';
+}
+export const WAVE_STATE_LABELS: Record<WaveState, string> = { open: 'Đang mở', upcoming: 'Sắp diễn ra', closed: 'Đã đóng' };
+
+export function currentTerm(terms: ExamTerm[], now = Date.now()): ExamTerm | null {
+  return terms.find((term) => now >= new Date(term.startsAt).getTime() && now <= new Date(term.endsAt).getTime()) ?? null;
+}
+export function nextTerm(terms: ExamTerm[], now = Date.now()): ExamTerm | null {
+  return terms.filter((term) => new Date(term.startsAt).getTime() > now).sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())[0] ?? null;
+}
+
+const dayFmt = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+const dayYearFmt = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
+export function windowLabel(startsAt: string, endsAt: string) {
+  return `${dayFmt.format(new Date(startsAt))} – ${dayYearFmt.format(new Date(endsAt))}`;
+}
+
+export function defaultTermDates(season: string, year: number): { startsAt: string; endsAt: string } {
+  const ranges: Record<string, [string, string]> = {
+    SP: [`${year}-01-05`, `${year}-04-25`],
+    SU: [`${year}-05-04`, `${year}-08-22`],
+    FA: [`${year}-09-07`, `${year}-12-26`],
+  };
+  const [start, end] = ranges[season] ?? ranges.FA;
+  return { startsAt: start, endsAt: end };
+}
+
+const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
+
+export async function calendarRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API}${path}`, { credentials: 'include', cache: 'no-store', ...init });
+  if (response.status === 401) {
+    window.location.assign('/login');
+    throw new Error('Phiên đăng nhập đã hết hạn.');
+  }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const code = typeof body?.error === 'string' ? body.error : '';
+    const messages: Record<string, string> = {
+      TERM_ALREADY_EXISTS: 'Kỳ học này đã tồn tại.',
+      WAVE_CODE_ALREADY_EXISTS: 'Mã đợt đã tồn tại trong kỳ.',
+      TERM_IN_USE: 'Kỳ đang có ca thi nên không thể xóa.',
+      WAVE_IN_USE: 'Đợt đang có ca thi nên không thể xóa.',
+      TERM_NOT_FOUND: 'Không tìm thấy kỳ học.',
+      WAVE_NOT_FOUND: 'Không tìm thấy đợt thi.',
+      TERM_WAVE_MISMATCH: 'Đợt thi không thuộc kỳ đã chọn.',
+      SESSION_CODE_ALREADY_EXISTS: 'Mã ca bị trùng với ca hiện có.',
+      INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ.',
+      FORBIDDEN: 'Chỉ Hội đồng thi hoặc Quản trị viên được thao tác.',
+    };
+    const base = messages[code] ?? `Thao tác thất bại (HTTP ${response.status}).`;
+    const conflicts = Array.isArray(body?.codes) ? ` (${body.codes.join(', ')})` : '';
+    throw new Error(base + conflicts);
+  }
+  return body as T;
+}

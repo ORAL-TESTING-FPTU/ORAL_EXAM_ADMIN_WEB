@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { LuCheck, LuClock3, LuRefreshCw, LuRotateCcw, LuServer, LuShieldAlert, LuTriangleAlert } from 'react-icons/lu';
+import { LuCheck, LuRefreshCw, LuRotateCcw, LuShieldAlert } from 'react-icons/lu';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type StatusCounts = Record<'DECLARED' | 'UPLOADED' | 'VERIFIED' | 'HASH_MISMATCH' | 'MISSING' | 'EXPIRED', number>;
@@ -181,11 +181,11 @@ export default function RecordingOperations() {
 
   const pipeline = snapshot?.pipeline;
   const metrics = pipeline ? [
-    { label: 'Tổng backlog xác minh', value: pipeline.verificationBacklog, note: `${pipeline.pendingCount} đang giữ · ${pipeline.undispatchedCount} chưa nhận`, icon: LuServer },
-    { label: 'Pending lâu nhất', value: durationLabel(pipeline.oldestPendingAgeMs), note: `${pipeline.pendingCount} tác vụ đang được worker giữ`, icon: LuClock3 },
-    { label: 'Tổng lượt retry', value: pipeline.retryCount, note: 'Các lần worker giao lại tác vụ', icon: LuRotateCcw },
-    { label: 'Dead-letter', value: snapshot.deadLetter.count, note: `${pipeline.stuckUploadedCount} bản ghi UPLOADED quá hạn`, icon: LuTriangleAlert },
-    { label: 'Outbox chưa phát', value: pipeline.outboxUnpublishedCount, note: `Cũ nhất ${durationLabel(pipeline.outboxOldestAgeMs)}`, icon: LuRotateCcw },
+    { label: 'Tổng backlog xác minh', value: pipeline.verificationBacklog, note: `${pipeline.pendingCount} đang giữ · ${pipeline.undispatchedCount} chưa nhận` },
+    { label: 'Pending lâu nhất', value: durationLabel(pipeline.oldestPendingAgeMs), note: `${pipeline.pendingCount} tác vụ đang được worker giữ` },
+    { label: 'Tổng lượt retry', value: pipeline.retryCount, note: 'Các lần worker giao lại tác vụ' },
+    { label: 'Dead-letter', value: snapshot.deadLetter.count, note: `${pipeline.stuckUploadedCount} bản ghi UPLOADED quá hạn` },
+    { label: 'Outbox chưa phát', value: pipeline.outboxUnpublishedCount, note: `Cũ nhất ${durationLabel(pipeline.outboxOldestAgeMs)}` },
   ] : [];
 
   return <>
@@ -205,15 +205,19 @@ export default function RecordingOperations() {
     </section> : null}
 
     <section className="recording-ops-metrics" aria-label="Chỉ số queue">
-      {metrics.map(({ label, value, note, icon: Icon }) => <article className="panel recording-ops-metric" key={label}>
-        <span className="recording-ops-metric-icon"><Icon aria-hidden="true" /></span><div><span>{label}</span><strong>{loading ? '…' : value.toLocaleString('vi-VN')}</strong><small>{note}</small></div>
+      {metrics.map(({ label, value, note }) => <article className="recording-ops-metric" key={label}>
+        <span>{label}</span><strong>{loading ? '…' : value.toLocaleString('vi-VN')}</strong><small>{note}</small>
       </article>)}
     </section>
 
     <section className="panel recording-ops-panel">
       <div className="recording-ops-panel-heading"><div><h2>Trạng thái bản ghi</h2><p className="muted">Thời gian xác minh tính từ lúc upload thành công.</p></div><div className="recording-ops-latency" aria-label="Thống kê thời gian xác minh"><span title="Thời gian xác minh trung bình">TB <strong>{durationLabel(pipeline?.averageVerifyLatencyMs ?? 0)}</strong></span><span title="95% bản ghi được xác minh trong khoảng thời gian này">P95 <strong>{durationLabel(pipeline?.p95VerifyLatencyMs ?? 0)}</strong></span></div></div>
       <div className="recording-ops-statuses">
-        {([['DECLARED', 'Đã khai báo'], ['UPLOADED', 'Đã upload'], ['VERIFIED', 'Đã xác minh'], ['HASH_MISMATCH', 'Sai checksum'], ['MISSING', 'Thiếu file'], ['EXPIRED', 'Hết hạn']] as const).map(([key, label]) => <div className={`recording-ops-status status-${key.toLowerCase()}`} key={key}><span>{label}</span><strong>{loading ? '…' : (pipeline?.statusCounts[key] ?? 0).toLocaleString('vi-VN')}</strong></div>)}
+        {([['DECLARED', 'Đã khai báo'], ['UPLOADED', 'Đã upload'], ['VERIFIED', 'Đã xác minh'], ['HASH_MISMATCH', 'Sai checksum'], ['MISSING', 'Thiếu file'], ['EXPIRED', 'Hết hạn']] as const).map(([key, label]) => {
+          const count = pipeline?.statusCounts[key] ?? 0;
+          const hasError = count > 0 && (key === 'HASH_MISMATCH' || key === 'MISSING' || key === 'EXPIRED');
+          return <span className={`recording-ops-status status-${key.toLowerCase()}${hasError ? ' has-error' : ''}`} key={key}><i aria-hidden="true" /><span>{label}</span><strong>{loading ? '…' : count.toLocaleString('vi-VN')}</strong></span>;
+        })}
       </div>
       {pipeline ? <p className="recording-ops-subnote">Bản khai báo chờ upload: <strong>{pipeline.stuckDeclaredCount}</strong> · Bản đã upload chờ xử lý quá ngưỡng: <strong>{pipeline.stuckUploadedCount}</strong></p> : null}
     </section>

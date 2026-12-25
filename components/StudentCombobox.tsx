@@ -28,6 +28,7 @@ export default function StudentCombobox({ students, value, onChange }: StudentCo
     ariaLabel="Chọn sinh viên"
     required
     searchable
+    portal
     searchPlaceholder="Tìm theo tên hoặc MSSV..."
     emptyMessage={students.length ? 'Không tìm thấy sinh viên phù hợp.' : 'Không còn sinh viên có thể thêm vào ca này.'}
   />;

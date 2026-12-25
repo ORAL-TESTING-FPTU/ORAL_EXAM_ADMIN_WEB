@@ -145,7 +145,7 @@ export default function DropdownSelect({
       >
         {option.leading ? <span className="dropdown-select-leading">{option.leading}</span> : null}
         <span className="dropdown-select-copy"><strong>{option.optionTitle ?? option.label}</strong>{(option.optionDescription ?? option.secondaryLabel) ? <small>{option.optionDescription ?? option.secondaryLabel}</small> : null}</span>
-        {value === option.value ? <LuCheck className="dropdown-select-check" aria-hidden="true" /> : null}
+        <LuCheck className="dropdown-select-check" aria-hidden="true" />
       </div>) : <div className="dropdown-select-empty">{emptyMessage}</div>}
     </div>
   </div> : null;

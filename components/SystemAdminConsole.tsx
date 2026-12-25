@@ -1,9 +1,25 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LuActivity, LuCheck, LuDatabase, LuDownload, LuHardDrive, LuRefreshCw, LuSearch, LuServer, LuTrash2, LuTriangle, LuX } from 'react-icons/lu';
-import DataTable from '@/components/DataTable';
+import {
+  LuActivity,
+  LuCheck,
+  LuChevronDown,
+  LuCopy,
+  LuDatabase,
+  LuDownload,
+  LuHardDrive,
+  LuLock,
+  LuRefreshCw,
+  LuSearch,
+  LuServer,
+  LuShieldCheck,
+  LuSlidersHorizontal,
+  LuTrash2,
+  LuTriangleAlert,
+  LuX,
+} from 'react-icons/lu';
 import DropdownSelect from '@/components/DropdownSelect';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
@@ -26,6 +42,10 @@ const databaseStatusLabels: Record<string, string> = {
   PENDING: 'Chờ xử lý', IN_PROGRESS: 'Đang làm bài', SUBMITTED: 'Đã nộp',
   COMPLETED: 'Hoàn thành', VERIFIED: 'Đã xác minh', UPLOADED: 'Đã tải lên',
   DECLARED: 'Đã khai báo', FAILED: 'Thất bại', EXPIRED: 'Hết hạn',
+};
+const databaseStatusTones: Record<string, string> = {
+  PENDING: 'amber', IN_PROGRESS: 'amber', SUBMITTED: 'blue', COMPLETED: 'green',
+  VERIFIED: 'green', UPLOADED: 'blue', DECLARED: 'blue', FAILED: 'red', EXPIRED: 'red',
 };
 type ConsoleTab = 'health' | 'storage' | 'database';
 type HealthService = { status: 'healthy' | 'unavailable'; latencyMs: number; error?: string; version?: string; sizeBytes?: number; response?: string };
@@ -67,6 +87,8 @@ function formatBytes(value: number) {
 function formatDate(value: string | null | undefined) {
   return value ? new Date(value).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }) : '—';
 }
+const timeLabel = (value: string) => new Date(value).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+const dayLabel = (value: string) => new Date(value).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
 
 function formatDatabaseValue(column: string, value: unknown) {
   if (value == null) return '—';
@@ -92,6 +114,14 @@ function saveBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+function objectFileName(key: string) {
+  return key.split('/').pop() || key;
+}
+function objectParentPath(key: string) {
+  const parts = key.split('/');
+  return parts.length > 1 ? parts.slice(0, -1).join('/') : '';
+}
+
 export default function SystemAdminConsole() {
   const [tab, setTab] = useState<ConsoleTab>('health');
   const [health, setHealth] = useState<HealthSnapshot | null>(null);
@@ -105,6 +135,7 @@ export default function SystemAdminConsole() {
   const [sessionFilter, setSessionFilter] = useState('');
   const [ownerInput, setOwnerInput] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [objectPage, setObjectPage] = useState<ObjectPage | null>(null);
   const [objectLoading, setObjectLoading] = useState(false);
   const [objectError, setObjectError] = useState('');
@@ -124,6 +155,8 @@ export default function SystemAdminConsole() {
   const [databaseError, setDatabaseError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState('');
+  const [copiedKey, setCopiedKey] = useState('');
+  const copyTimeoutRef = useRef<number | undefined>(undefined);
 
   const loadHealth = useCallback(async () => {
     setHealthLoading(true);
@@ -198,8 +231,11 @@ export default function SystemAdminConsole() {
     if (tab === 'database' && selectedTable) void loadDatabase();
   }, [tab, selectedTable, tableSearch, tablePage, tablePageSize, loadDatabase]);
 
+  useEffect(() => () => window.clearTimeout(copyTimeoutRef.current), []);
+
   const selectedBucket = useMemo(() => buckets.find((item) => item.name === bucket), [buckets, bucket]);
   const pageCount = Math.max(1, Math.ceil((tableRows?.total ?? 0) / tablePageSize));
+  const activeFilterCount = [prefix, sessionFilter, ownerFilter].filter(Boolean).length;
 
   function applyObjectFilters() {
     setPrefix(prefixInput.trim()); setSessionFilter(sessionInput.trim()); setOwnerFilter(ownerInput.trim());
@@ -209,6 +245,24 @@ export default function SystemAdminConsole() {
   function clearObjectFilters() {
     setPrefixInput(''); setPrefix(''); setSessionInput(''); setSessionFilter(''); setOwnerInput(''); setOwnerFilter('');
     setObjectTokens([null]); setObjectPageIndex(0);
+  }
+
+  async function copyText(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    setCopiedKey(id);
+    window.clearTimeout(copyTimeoutRef.current);
+    copyTimeoutRef.current = window.setTimeout(() => setCopiedKey(''), 1600);
   }
 
   async function downloadObject(item: StoredObject) {
@@ -259,79 +313,244 @@ export default function SystemAdminConsole() {
     setNotice('');
   }
 
-  return <>
-    <section className="page-heading system-admin-heading">
-      <div><p className="eyebrow">QUẢN TRỊ HỆ THỐNG</p><h1>Trung tâm hệ thống</h1><p className="muted">Kiểm tra dịch vụ, lưu trữ và dữ liệu vận hành.</p></div>
-      <button className="button secondary" type="button" onClick={() => tab === 'health' ? void loadHealth() : tab === 'storage' ? void loadObjects() : void Promise.all([api('/api/v1/system-admin/database/tables').then((result: unknown) => setTables((result as { tables: DatabaseTable[] }).tables)), loadDatabase()])} disabled={healthLoading || objectLoading || databaseLoading}><LuRefreshCw aria-hidden="true" />Làm mới</button>
-    </section>
+  const busy = healthLoading || objectLoading || databaseLoading;
 
-    <section className="detail-tabs" role="tablist" aria-label="Quản trị hệ thống">
-      <button type="button" role="tab" aria-selected={tab === 'health'} className={tab === 'health' ? 'active' : ''} onClick={() => showTab('health')}><LuActivity aria-hidden="true" />Sức khỏe</button>
-      <button type="button" role="tab" aria-selected={tab === 'storage'} className={tab === 'storage' ? 'active' : ''} onClick={() => showTab('storage')}><LuHardDrive aria-hidden="true" />MinIO</button>
-      <button type="button" role="tab" aria-selected={tab === 'database'} className={tab === 'database' ? 'active' : ''} onClick={() => showTab('database')}><LuDatabase aria-hidden="true" />CSDL</button>
-    </section>
-
-    {notice ? <div className="system-admin-notice" role="status"><LuCheck aria-hidden="true" />{notice}<button type="button" className="icon-button" aria-label="Đóng thông báo" onClick={() => setNotice('')}><LuX aria-hidden="true" /></button></div> : null}
-
-    {tab === 'health' ? <section className="system-admin-panel panel">
-      <div className="system-admin-panel-heading"><div><h2>Tình trạng dịch vụ</h2><p className="muted">Tự cập nhật mỗi 15 giây. Kiểm tra lần cuối: {formatDate(health?.checkedAt)}</p></div><span className={`system-health-overall ${health?.status ?? 'unknown'}`}><i />{health?.status === 'healthy' ? 'Hoạt động bình thường' : health?.status === 'degraded' ? 'Có dịch vụ lỗi' : 'Chưa có dữ liệu'}</span></div>
-      {healthError ? <div className="system-admin-error" role="alert">{healthError}</div> : null}
-      {healthLoading && !health ? <div className="activity-empty">Đang kiểm tra dịch vụ…</div> : <div className="recording-ops-metrics system-health-grid">
-        {[
-          { key: 'api', label: 'API', icon: LuServer, value: health?.components.api },
-          { key: 'database', label: 'PostgreSQL', icon: LuDatabase, value: health?.components.database },
-          { key: 'redis', label: 'Redis', icon: LuActivity, value: health?.components.redis },
-          ...(health?.components.storage ?? []).map((value, index) => ({ key: `storage-${index}`, label: value.purpose, icon: LuHardDrive, value })),
-        ].map(({ key, label, icon: Icon, value }) => <article className="panel recording-ops-metric system-health-card" key={key}>
-          <span className="recording-ops-metric-icon"><Icon aria-hidden="true" /></span><div><div className="system-health-card-title"><strong>{label}</strong><span className={`system-health-status ${value?.status ?? 'unknown'}`}><i />{value?.status === 'healthy' ? 'Tốt' : value?.status === 'unavailable' ? 'Mất kết nối' : 'Đang kiểm tra'}</span></div>
-            <p>{value?.version ? `PostgreSQL ${value.version}` : value?.status === 'unavailable' ? `Không kết nối được (${value.error ?? 'unknown'})` : 'Đang phản hồi'}</p>
-            <small>{value?.latencyMs != null ? `${value.latencyMs} ms` : '—'}{value?.sizeBytes != null ? ` · ${formatBytes(value.sizeBytes)} dữ liệu` : ''}</small>
+  return (
+    <div className="sac">
+      <section className="page-heading sac-heading">
+        <div className="sac-heading-copy">
+          <span className="sac-medallion" aria-hidden="true"><LuActivity /></span>
+          <div>
+            <p className="eyebrow">QUẢN TRỊ HỆ THỐNG</p>
+            <h1>Trung tâm hệ thống</h1>
+            <p className="muted">Kiểm tra dịch vụ, lưu trữ và dữ liệu vận hành.</p>
           </div>
-        </article>)}
-      </div>}
-      <div className="system-admin-security-note"><LuTriangle aria-hidden="true" /><span>Trang này không hiển thị thông tin kết nối, khóa truy cập hoặc dữ liệu bí mật.</span></div>
-    </section> : null}
-
-    {tab === 'storage' ? <section className="panel student-directory-panel system-minio-panel">
-      <div className="student-directory-toolbar system-minio-header"><div className="system-minio-title"><h2>Quản lý file MinIO</h2><span className="muted">{objectPage?.filtered ? `${(objectPage.total ?? 0).toLocaleString('vi-VN')} file khớp bộ lọc` : `${objectPage?.objects.length ?? 0} file trong trang`} · File đã xác minh được bảo vệ</span></div>
-        <div className="student-directory-tools system-minio-tools">
-        <DropdownSelect className="system-admin-bucket-select" portal ariaLabel="Bucket MinIO" value={bucket} onChange={(value) => { setBucket(value); setObjectTokens([null]); setObjectPageIndex(0); }} options={buckets.map((item) => ({ value: item.name, label: item.name, secondaryLabel: item.purpose }))} placeholder="Chọn bucket" />
-        <label className="activity-search system-admin-search"><LuSearch aria-hidden="true" /><input value={prefixInput} onChange={(event) => setPrefixInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Tìm theo tiền tố hoặc mã file" aria-label="Tiền tố tìm file" /></label>
-        <button className="button secondary" type="button" onClick={applyObjectFilters} disabled={objectLoading}><LuSearch aria-hidden="true" />Tìm</button>
         </div>
-      </div>
-      <div className="system-minio-advanced-filters">
-        <label><span>Ca thi</span><input value={sessionInput} onChange={(event) => setSessionInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Mã, tên hoặc ID ca thi" /></label>
-        <label><span>Thí sinh</span><input value={ownerInput} onChange={(event) => setOwnerInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Họ tên, MSSV hoặc tài khoản" /></label>
-        {(prefixInput || sessionInput || ownerInput || prefix || sessionFilter || ownerFilter) ? <button className="button secondary" type="button" onClick={clearObjectFilters} disabled={objectLoading}>Xóa lọc</button> : null}
-      </div>
-      {selectedBucket ? <div className="system-admin-inline-note system-minio-note">{selectedBucket.purpose}{selectedBucket.deletable ? ' · Có thể xóa file tạm sau khi nhập lý do.' : ' · Object Lock bảo vệ file đã xác minh.'}</div> : null}
-      {objectError ? <div className="system-admin-error" role="alert">{objectError}</div> : null}
-      {objectLoading && !objectPage ? <div className="activity-empty">Đang tải danh sách file…</div> : objectPage?.objects.length ? <DataTable className="system-minio-table" ariaLabel="Danh sách file MinIO"><thead><tr><th>Object key</th><th>Ca thi</th><th>Thí sinh</th><th>Kích thước</th><th>Cập nhật</th><th>Lớp lưu trữ</th><th>Thao tác</th></tr></thead><tbody>
-        {objectPage.objects.map((item) => <tr key={`${bucket}:${item.key}`}><td><code className="system-object-key" title={item.key}>{item.key}</code><small className="system-object-etag">ETag {item.etag ?? '—'}{item.questionId ? ` · ${item.questionId}` : ''}</small></td><td>{item.sessionCode || item.sessionName ? <><strong>{item.sessionCode ?? 'Ca thi'}</strong><small className="system-object-etag">{item.sessionName ?? ''}</small></> : <span className="muted">—</span>}</td><td>{item.studentName || item.studentRef ? <><strong>{item.studentName ?? 'Thí sinh'}</strong><small className="system-object-etag">{item.studentRef ?? ''}</small></> : <span className="muted">Không liên kết dữ liệu</span>}</td><td>{formatBytes(item.sizeBytes)}</td><td>{formatDate(item.lastModified)}</td><td>{item.storageClass}{item.exists === false ? <small className="system-object-missing">Không tìm thấy trong MinIO</small> : null}</td><td><div className="system-admin-actions">{item.exists === false ? <span className="system-object-missing">Thiếu file</span> : <button className="button secondary compact" type="button" onClick={() => void downloadObject(item)}><LuDownload aria-hidden="true" />Tải</button>}{selectedBucket?.deletable && item.exists !== false ? <button className="button danger-quiet compact" type="button" onClick={() => { setPendingDelete(item); setDeleteReason(''); }}><LuTrash2 aria-hidden="true" />Xóa tạm</button> : !selectedBucket?.deletable ? <span className="system-protected-label">Được bảo vệ</span> : null}</div></td></tr>)}
-      </tbody></DataTable> : <div className="activity-empty"><LuHardDrive aria-hidden="true" /><strong>{objectLoading ? 'Đang tải file…' : 'Không có file phù hợp'}</strong><span>Đổi bucket, tiền tố, ca thi hoặc thí sinh để tìm file.</span></div>}
-      <div className="session-table-pagination"><span className="session-pagination-summary">{objectPage?.filtered ? `Hiển thị ${objectPage.total ? objectPageIndex * 30 + 1 : 0}–${Math.min((objectPageIndex + 1) * 30, objectPage.total ?? 0)} trong ${(objectPage.total ?? 0).toLocaleString('vi-VN')} file` : <>Trang <strong>{objectPageIndex + 1}</strong>{objectPage?.truncated ? ' · Có trang tiếp theo' : ''}</>}</span><div className="session-pagination-controls"><button type="button" disabled={objectPageIndex === 0 || objectLoading} onClick={() => setObjectPageIndex((page) => Math.max(0, page - 1))}>Trước</button>{objectPage?.filtered ? <span>Trang <strong>{objectPageIndex + 1}</strong> / {Math.max(1, Math.ceil((objectPage.total ?? 0) / 30))}</span> : null}<button type="button" disabled={!objectPage?.truncated || objectLoading} onClick={() => { if (objectPage?.filtered) { setObjectPageIndex((page) => page + 1); return; } if (!objectPage?.continuationToken) return; setObjectTokens((current) => [...current.slice(0, objectPageIndex + 1), objectPage.continuationToken]); setObjectPageIndex((page) => page + 1); }}>Sau</button></div></div>
-    </section> : null}
+        <button className="button secondary sac-refresh" type="button" disabled={busy} onClick={() => tab === 'health' ? void loadHealth() : tab === 'storage' ? void loadObjects() : void Promise.all([api<{ tables: DatabaseTable[] }>('/api/v1/system-admin/database/tables').then(({ tables: items }) => setTables(items)), loadDatabase()])}>
+          <LuRefreshCw aria-hidden="true" className={busy ? 'sac-spin' : undefined} />Làm mới
+        </button>
+      </section>
 
-    {tab === 'database' ? <section className="panel student-directory-panel system-database-panel">
-      <div className="student-directory-toolbar system-database-header"><div className="system-database-title"><h2>Tra cứu CSDL</h2><span className="muted">{tables.length} bảng được phép · Các trường nhạy cảm đã ẩn</span></div>
-        <div className="student-directory-tools system-database-tools">
-        <DropdownSelect className="system-admin-table-select" portal searchable searchPlaceholder="Tìm bảng…" ariaLabel="Chọn bảng dữ liệu" value={selectedTable} onChange={(value) => { setSelectedTable(value); setTablePage(1); }} options={tables.map((item) => ({ value: item.name, label: item.label, secondaryLabel: `${item.rowCount.toLocaleString('vi-VN')} dòng`, searchText: `${item.name} ${item.label}` }))} placeholder="Chọn bảng" />
-        <label className="activity-search system-admin-search"><LuSearch aria-hidden="true" /><input value={tableSearchInput} onChange={(event) => setTableSearchInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { setTableSearch(tableSearchInput.trim()); setTablePage(1); } }} placeholder="Tìm nội dung trong bảng" aria-label="Tìm trong bảng" /></label>
-        <button className="button secondary" type="button" onClick={() => { setTableSearch(tableSearchInput.trim()); setTablePage(1); }} disabled={databaseLoading}><LuSearch aria-hidden="true" />Tìm</button>
-        <button className="button secondary" type="button" onClick={() => void exportTable()} disabled={!selectedTable || exporting}><LuDownload aria-hidden="true" />{exporting ? 'Đang xuất…' : 'Xuất CSV'}</button>
-        </div>
+      <div className="sac-tabs" role="tablist" aria-label="Quản trị hệ thống">
+        <button type="button" role="tab" aria-selected={tab === 'health'} className={tab === 'health' ? 'active' : ''} onClick={() => showTab('health')}>
+          <LuActivity aria-hidden="true" />Sức khỏe
+          {health ? <i className={`sac-tab-dot ${health.status}`} aria-hidden="true" /> : null}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'storage'} className={tab === 'storage' ? 'active' : ''} onClick={() => showTab('storage')}>
+          <LuHardDrive aria-hidden="true" />MinIO
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'database'} className={tab === 'database' ? 'active' : ''} onClick={() => showTab('database')}>
+          <LuDatabase aria-hidden="true" />CSDL
+        </button>
       </div>
-      {databaseError ? <div className="system-admin-error" role="alert">{databaseError}</div> : null}
-      {databaseLoading && !tableRows ? <div className="activity-empty">Đang tải dữ liệu bảng…</div> : tableRows?.rows.length ? <DataTable className="system-admin-data-table" ariaLabel="Dữ liệu CSDL"><thead><tr>{tableRows.columns.map((column) => <th key={column}>{databaseColumnLabels[column] ?? column}</th>)}</tr></thead><tbody>{tableRows.rows.map((row, rowIndex) => <tr key={String(row.id ?? rowIndex)}>{tableRows.columns.map((column) => { const value = row[column]; const identifier = isDatabaseIdentifier(column, value); return <td key={column}><span className={`system-db-cell${identifier ? ' system-db-code' : ''}`} title={value == null ? '' : String(value)}>{identifier ? `${String(value).slice(0, 8)}…` : formatDatabaseValue(column, value)}</span></td>; })}</tr>)}</tbody></DataTable> : <div className="activity-empty"><LuDatabase aria-hidden="true" /><strong>{databaseLoading ? 'Đang tải dữ liệu…' : 'Bảng chưa có dữ liệu phù hợp'}</strong><span>Chọn bảng hoặc thay đổi từ khóa tìm kiếm.</span></div>}
-      <div className="session-table-pagination"><span className="session-pagination-summary">Hiển thị <strong>{tableRows && tableRows.total ? (tablePage - 1) * tablePageSize + 1 : 0}–{Math.min(tablePage * tablePageSize, tableRows?.total ?? 0)}</strong> trong <strong>{(tableRows?.total ?? 0).toLocaleString('vi-VN')}</strong> dòng</span><div className="session-pagination-controls"><button type="button" disabled={tablePage <= 1 || databaseLoading} onClick={() => setTablePage((page) => page - 1)}>Trước</button><span>Trang <strong>{tablePage}</strong> / {pageCount}</span><button type="button" disabled={tablePage >= pageCount || databaseLoading} onClick={() => setTablePage((page) => page + 1)}>Sau</button></div><label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" portal ariaLabel="Số dòng mỗi trang" value={String(tablePageSize)} onChange={(value) => { setTablePageSize(Number(value)); setTablePage(1); }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label></div>
-    </section> : null}
 
-    {pendingDelete && typeof document !== 'undefined' ? createPortal(<div className="system-delete-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setPendingDelete(null); }}><section className="system-delete-dialog panel" role="dialog" aria-modal="true" aria-labelledby="system-delete-title">
-      <div className="system-delete-icon"><LuTriangle aria-hidden="true" /></div><h2 id="system-delete-title">Xóa file tạm?</h2><p>Thao tác xóa phiên bản object trong bucket staging là không thể hoàn tác.</p><code>{pendingDelete.key}</code>
-      <label>Lý do xóa<textarea rows={3} maxLength={500} value={deleteReason} onChange={(event) => setDeleteReason(event.target.value)} placeholder="Nhập lý do (ít nhất 10 ký tự)" /></label>
-      {objectError ? <div className="system-admin-error" role="alert">{objectError}</div> : null}
-      <div className="system-delete-actions"><button className="button secondary" type="button" disabled={deleting} onClick={() => { setPendingDelete(null); setObjectError(''); }}>Hủy</button><button className="button danger-quiet" type="button" disabled={deleting || deleteReason.trim().length < 10} onClick={() => void deleteTemporaryObject()}><LuTrash2 aria-hidden="true" />{deleting ? 'Đang xóa…' : 'Xác nhận xóa'}</button></div>
-    </section></div>, document.body) : null}
-  </>;
+      {notice ? <div className="sac-notice" role="status"><LuCheck aria-hidden="true" /><span>{notice}</span><button type="button" aria-label="Đóng thông báo" onClick={() => setNotice('')}><LuX aria-hidden="true" /></button></div> : null}
+
+      {tab === 'health' ? (
+        <section className="panel sac-panel sac-health-panel">
+          <div className="sac-panel-head">
+            <div>
+              <h2>Tình trạng dịch vụ</h2>
+              <span className="sac-panel-sub">Kiểm tra lần cuối: {formatDate(health?.checkedAt)}</span>
+            </div>
+            <div className="sac-panel-head-tools">
+              <span className="sac-auto-chip"><i aria-hidden="true" />Tự cập nhật 15s</span>
+              <span className={`sac-overall ${health?.status ?? 'unknown'}`}><i aria-hidden="true" />{health?.status === 'healthy' ? 'Hoạt động bình thường' : health?.status === 'degraded' ? 'Có dịch vụ lỗi' : 'Chưa có dữ liệu'}</span>
+            </div>
+          </div>
+          {healthError ? <div className="sac-error" role="alert"><LuTriangleAlert aria-hidden="true" /><span>{healthError}</span></div> : null}
+          {healthLoading && !health ? (
+            <div className="sac-skeleton" role="status" aria-label="Đang kiểm tra dịch vụ">{Array.from({ length: 5 }, (_, index) => <div className="sac-skeleton-card" key={index} style={{ animationDelay: `${index * 90}ms` }}><span /><span /><span /></div>)}</div>
+          ) : (
+            <div className="sac-health-grid">
+              {[
+                { key: 'api', label: 'API', icon: LuServer, value: health?.components.api },
+                { key: 'database', label: 'PostgreSQL', icon: LuDatabase, value: health?.components.database },
+                { key: 'redis', label: 'Redis', icon: LuActivity, value: health?.components.redis },
+                ...(health?.components.storage ?? []).map((value, index) => ({ key: `storage-${index}`, label: value.purpose, icon: LuHardDrive, value })),
+              ].map(({ key, label, icon: Icon, value }) => (
+                <article className={`sac-health-card ${value?.status ?? 'unknown'}`} key={key}>
+                  <div className="sac-health-card-top">
+                    <span className="sac-health-icon"><Icon aria-hidden="true" /></span>
+                    <span className={`sac-health-status ${value?.status ?? 'unknown'}`}><i aria-hidden="true" />{value?.status === 'healthy' ? 'Tốt' : value?.status === 'unavailable' ? 'Mất kết nối' : 'Đang kiểm tra'}</span>
+                  </div>
+                  <strong className="sac-health-name" title={label}>{label}</strong>
+                  <span className="sac-health-latency">{value?.latencyMs != null ? <>{value.latencyMs}<small> ms</small></> : '—'}</span>
+                  <span className="sac-health-detail" title={value?.status === 'unavailable' ? value.error : undefined}>
+                    {value?.version ? `PostgreSQL ${value.version}` : value?.status === 'unavailable' ? `Lỗi: ${value.error ?? 'unknown'}` : value?.sizeBytes != null ? `${formatBytes(value.sizeBytes)} dữ liệu` : 'Đang phản hồi'}
+                  </span>
+                </article>
+              ))}
+            </div>
+          )}
+          <div className="sac-security-note"><LuShieldCheck aria-hidden="true" /><span>Trang này không hiển thị thông tin kết nối, khóa truy cập hoặc dữ liệu bí mật.</span></div>
+        </section>
+      ) : null}
+
+      {tab === 'storage' ? (
+        <section className="panel sac-panel sac-storage-panel">
+          <div className="sac-toolbar">
+            <DropdownSelect className="sac-bucket-select" portal ariaLabel="Bucket MinIO" value={bucket} onChange={(value) => { setBucket(value); setObjectTokens([null]); setObjectPageIndex(0); }} options={buckets.map((item) => ({ value: item.name, label: item.name, secondaryLabel: item.purpose }))} placeholder="Chọn bucket" />
+            <label className="activity-search sac-search">
+              <LuSearch aria-hidden="true" />
+              <input value={prefixInput} onChange={(event) => setPrefixInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Tìm theo tiền tố hoặc mã file" aria-label="Tiền tố tìm file" />
+              {prefixInput ? <button type="button" className="sac-search-clear" aria-label="Xóa từ khóa" onClick={() => { setPrefixInput(''); if (prefix) { setPrefix(''); setObjectTokens([null]); setObjectPageIndex(0); } }}><LuX aria-hidden="true" /></button> : null}
+            </label>
+            <button type="button" className={`sac-filter-toggle${filtersOpen || activeFilterCount ? ' on' : ''}`} aria-expanded={filtersOpen || activeFilterCount > 0} onClick={() => setFiltersOpen((open) => !open)}>
+              <LuSlidersHorizontal aria-hidden="true" />Bộ lọc{activeFilterCount ? <span className="sac-filter-count">{activeFilterCount}</span> : null}
+              <LuChevronDown aria-hidden="true" className="sac-filter-chevron" />
+            </button>
+            <button className="button secondary sac-apply" type="button" onClick={applyObjectFilters} disabled={objectLoading}><LuSearch aria-hidden="true" />Tìm</button>
+          </div>
+          {filtersOpen || activeFilterCount ? (
+            <div className="sac-filters">
+              <label><span>Ca thi</span><input value={sessionInput} onChange={(event) => setSessionInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Mã, tên hoặc ID ca thi" /></label>
+              <label><span>Thí sinh</span><input value={ownerInput} onChange={(event) => setOwnerInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') applyObjectFilters(); }} placeholder="Họ tên, MSSV hoặc tài khoản" /></label>
+              {activeFilterCount || prefixInput || sessionInput || ownerInput ? <button type="button" className="sac-clear-filters" onClick={clearObjectFilters} disabled={objectLoading}><LuX aria-hidden="true" />Xóa lọc</button> : null}
+            </div>
+          ) : null}
+          {selectedBucket ? (
+            <div className={`sac-bucket-note${selectedBucket.deletable ? ' deletable' : ''}`}>
+              {selectedBucket.deletable ? <LuTrash2 aria-hidden="true" /> : <LuLock aria-hidden="true" />}
+              <span><strong>{selectedBucket.name}</strong> · {selectedBucket.purpose}{selectedBucket.deletable ? ' — có thể xóa file tạm sau khi nhập lý do.' : ' — Object Lock bảo vệ file đã xác minh, chỉ đọc và tải xuống.'}</span>
+            </div>
+          ) : null}
+          {objectError ? <div className="sac-error" role="alert"><LuTriangleAlert aria-hidden="true" /><span>{objectError}</span></div> : null}
+          {objectLoading && !objectPage ? (
+            <div className="sac-skeleton-rows" role="status" aria-label="Đang tải danh sách file">{Array.from({ length: 6 }, (_, index) => <div className="sac-skeleton-row" key={index} style={{ animationDelay: `${index * 80}ms` }}><span /><span /><span /><span /></div>)}</div>
+          ) : objectPage?.objects.length ? (
+            <>
+              <div className={`sac-table-wrap${objectLoading ? ' is-refreshing' : ''}`}>
+                <table className="sac-table sac-storage-table" aria-label="Danh sách file MinIO">
+                  <thead><tr><th>File</th><th>Ca thi</th><th>Thí sinh</th><th>Dung lượng</th><th>Cập nhật</th><th aria-label="Thao tác" /></tr></thead>
+                  <tbody>
+                    {objectPage.objects.map((item) => (
+                      <tr key={`${bucket}:${item.key}`}>
+                        <td className="sac-file-cell">
+                          <span className="sac-file-line">
+                            <code className="sac-file-name" title={item.key}>{objectFileName(item.key)}</code>
+                            <button type="button" className={`sac-copy${copiedKey === item.key ? ' copied' : ''}`} aria-label="Sao chép object key" title="Sao chép object key" onClick={() => void copyText(item.key, item.key)}>
+                              {copiedKey === item.key ? <LuCheck aria-hidden="true" /> : <LuCopy aria-hidden="true" />}
+                            </button>
+                          </span>
+                          {objectParentPath(item.key) ? <small className="sac-file-path" title={`ETag ${item.etag ?? '—'}${item.questionId ? ` · Câu hỏi ${item.questionId}` : ''}`}>{objectParentPath(item.key)}</small> : null}
+                          {item.exists === false ? <span className="sac-chip red">Không tìm thấy trong MinIO</span> : null}
+                        </td>
+                        <td>{item.sessionCode || item.sessionName ? <span className="sac-two-line"><strong>{item.sessionCode ?? 'Ca thi'}</strong><small>{item.sessionName ?? ''}</small></span> : <span className="sac-dash">—</span>}</td>
+                        <td>{item.studentName || item.studentRef ? <span className="sac-two-line"><strong>{item.studentName ?? 'Thí sinh'}</strong><small>{item.studentRef ?? ''}</small></span> : <span className="sac-dash">Không liên kết</span>}</td>
+                        <td><span className="sac-two-line"><strong className="sac-size">{formatBytes(item.sizeBytes)}</strong><small>{item.storageClass}</small></span></td>
+                        <td className="sac-time-cell">{item.lastModified ? <span className="sac-two-line"><strong>{timeLabel(item.lastModified)}</strong><small>{dayLabel(item.lastModified)}</small></span> : <span className="sac-dash">—</span>}</td>
+                        <td className="sac-actions-cell">
+                          {item.exists === false ? <span className="sac-chip red">Thiếu file</span> : (
+                            <>
+                              <button type="button" className="sac-icon-button" aria-label="Tải file xuống" title="Tải xuống" onClick={() => void downloadObject(item)}><LuDownload aria-hidden="true" /></button>
+                              {selectedBucket?.deletable
+                                ? <button type="button" className="sac-icon-button danger" aria-label="Xóa file tạm" title="Xóa file tạm" onClick={() => { setPendingDelete(item); setDeleteReason(''); }}><LuTrash2 aria-hidden="true" /></button>
+                                : <span className="sac-lock" title="Được Object Lock bảo vệ"><LuLock aria-hidden="true" /></span>}
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="session-table-pagination sac-pagination">
+                <span className="session-pagination-summary">{objectPage?.filtered ? `Hiển thị ${objectPage.total ? objectPageIndex * 30 + 1 : 0}–${Math.min((objectPageIndex + 1) * 30, objectPage.total ?? 0)} trong ${(objectPage.total ?? 0).toLocaleString('vi-VN')} file` : <>Trang <strong>{objectPageIndex + 1}</strong>{objectPage?.truncated ? ' · còn trang tiếp' : ''}</>}</span>
+                <div className="session-pagination-controls">
+                  <button type="button" disabled={objectPageIndex === 0 || objectLoading} onClick={() => setObjectPageIndex((page) => Math.max(0, page - 1))}>Trước</button>
+                  {objectPage?.filtered ? <span>Trang <strong>{objectPageIndex + 1}</strong> / {Math.max(1, Math.ceil((objectPage.total ?? 0) / 30))}</span> : null}
+                  <button type="button" disabled={!objectPage?.truncated || objectLoading} onClick={() => { if (objectPage?.filtered) { setObjectPageIndex((page) => page + 1); return; } if (!objectPage?.continuationToken) return; setObjectTokens((current) => [...current.slice(0, objectPageIndex + 1), objectPage.continuationToken]); setObjectPageIndex((page) => page + 1); }}>Sau</button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="sac-empty"><LuHardDrive aria-hidden="true" /><strong>{objectLoading ? 'Đang tải file…' : 'Không có file phù hợp'}</strong><span>Đổi bucket, tiền tố, ca thi hoặc thí sinh để tìm file.</span></div>
+          )}
+        </section>
+      ) : null}
+
+      {tab === 'database' ? (
+        <section className="panel sac-panel sac-database-panel">
+          <div className="sac-toolbar">
+            <DropdownSelect className="sac-table-select" portal searchable searchPlaceholder="Tìm bảng…" ariaLabel="Chọn bảng dữ liệu" value={selectedTable} onChange={(value) => { setSelectedTable(value); setTablePage(1); }} options={tables.map((item) => ({ value: item.name, label: item.label, secondaryLabel: `${item.rowCount.toLocaleString('vi-VN')} dòng`, searchText: `${item.name} ${item.label}` }))} placeholder="Chọn bảng" />
+            <label className="activity-search sac-search">
+              <LuSearch aria-hidden="true" />
+              <input value={tableSearchInput} onChange={(event) => setTableSearchInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { setTableSearch(tableSearchInput.trim()); setTablePage(1); } }} placeholder="Tìm nội dung trong bảng" aria-label="Tìm trong bảng" />
+              {tableSearchInput ? <button type="button" className="sac-search-clear" aria-label="Xóa từ khóa" onClick={() => { setTableSearchInput(''); if (tableSearch) { setTableSearch(''); setTablePage(1); } }}><LuX aria-hidden="true" /></button> : null}
+            </label>
+            <button className="button secondary sac-apply" type="button" onClick={() => { setTableSearch(tableSearchInput.trim()); setTablePage(1); }} disabled={databaseLoading}><LuSearch aria-hidden="true" />Tìm</button>
+            <button className="button secondary" type="button" onClick={() => void exportTable()} disabled={!selectedTable || exporting}><LuDownload aria-hidden="true" />{exporting ? 'Đang xuất…' : 'Xuất CSV'}</button>
+          </div>
+          <div className="sac-bucket-note"><LuShieldCheck aria-hidden="true" /><span><strong>{tables.length} bảng</strong> được phép truy cập · Các trường nhạy cảm đã được ẩn.</span></div>
+          {databaseError ? <div className="sac-error" role="alert"><LuTriangleAlert aria-hidden="true" /><span>{databaseError}</span></div> : null}
+          {databaseLoading && !tableRows ? (
+            <div className="sac-skeleton-rows" role="status" aria-label="Đang tải dữ liệu bảng">{Array.from({ length: 6 }, (_, index) => <div className="sac-skeleton-row" key={index} style={{ animationDelay: `${index * 80}ms` }}><span /><span /><span /><span /></div>)}</div>
+          ) : tableRows?.rows.length ? (
+            <>
+              <div className={`sac-table-wrap${databaseLoading ? ' is-refreshing' : ''}`}>
+                <table className="sac-table sac-db-table" aria-label="Dữ liệu CSDL">
+                  <thead><tr>{tableRows.columns.map((column) => <th key={column}>{databaseColumnLabels[column] ?? column}</th>)}</tr></thead>
+                  <tbody>
+                    {tableRows.rows.map((row, rowIndex) => (
+                      <tr key={String(row.id ?? rowIndex)}>
+                        {tableRows.columns.map((column) => {
+                          const value = row[column];
+                          const identifier = isDatabaseIdentifier(column, value);
+                          const statusTone = typeof value === 'string' ? databaseStatusTones[value] : undefined;
+                          return (
+                            <td key={column}>
+                              {identifier ? (
+                                <code className="sac-db-code" title={String(value)}>{String(value).slice(0, 8)}…</code>
+                              ) : statusTone ? (
+                                <span className={`sac-chip ${statusTone}`}>{databaseStatusLabels[value as string]}</span>
+                              ) : typeof value === 'boolean' ? (
+                                <span className={`sac-chip ${value ? 'green' : 'neutral'}`}>{value ? 'Có' : 'Không'}</span>
+                              ) : (
+                                <span className="sac-db-cell" title={value == null ? '' : String(value)}>{formatDatabaseValue(column, value)}</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="session-table-pagination sac-pagination">
+                <span className="session-pagination-summary">Hiển thị <strong>{tableRows && tableRows.total ? (tablePage - 1) * tablePageSize + 1 : 0}–{Math.min(tablePage * tablePageSize, tableRows?.total ?? 0)}</strong> trong <strong>{(tableRows?.total ?? 0).toLocaleString('vi-VN')}</strong> dòng</span>
+                <div className="session-pagination-controls">
+                  <button type="button" disabled={tablePage <= 1 || databaseLoading} onClick={() => setTablePage((page) => page - 1)}>Trước</button>
+                  <span>Trang <strong>{tablePage}</strong> / {pageCount}</span>
+                  <button type="button" disabled={tablePage >= pageCount || databaseLoading} onClick={() => setTablePage((page) => page + 1)}>Sau</button>
+                </div>
+                <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" portal ariaLabel="Số dòng mỗi trang" value={String(tablePageSize)} onChange={(value) => { setTablePageSize(Number(value)); setTablePage(1); }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))} placeholder="20" /></label>
+              </div>
+            </>
+          ) : (
+            <div className="sac-empty"><LuDatabase aria-hidden="true" /><strong>{databaseLoading ? 'Đang tải dữ liệu…' : 'Bảng chưa có dữ liệu phù hợp'}</strong><span>Chọn bảng hoặc thay đổi từ khóa tìm kiếm.</span></div>
+          )}
+        </section>
+      ) : null}
+
+      {pendingDelete && typeof document !== 'undefined' ? createPortal(
+        <div className="sac-delete-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleting) setPendingDelete(null); }}>
+          <section className="sac-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="sac-delete-title">
+            <span className="sac-delete-icon" aria-hidden="true"><LuTriangleAlert /></span>
+            <h2 id="sac-delete-title">Xóa file tạm?</h2>
+            <p>Thao tác xóa phiên bản object trong bucket staging là không thể hoàn tác và sẽ được ghi vào nhật ký hệ thống.</p>
+            <code className="sac-delete-key" title={pendingDelete.key}>{pendingDelete.key}</code>
+            <label className="sac-delete-reason">
+              <span>Lý do xóa <small>{deleteReason.trim().length}/500 · tối thiểu 10 ký tự</small></span>
+              <textarea rows={3} maxLength={500} value={deleteReason} onChange={(event) => setDeleteReason(event.target.value)} placeholder="Ví dụ: file tải lên bị hỏng, sinh viên đã nộp lại bản ghi mới…" autoFocus />
+            </label>
+            {objectError ? <div className="sac-error" role="alert"><LuTriangleAlert aria-hidden="true" /><span>{objectError}</span></div> : null}
+            <div className="sac-delete-actions">
+              <button className="button secondary" type="button" disabled={deleting} onClick={() => { setPendingDelete(null); setObjectError(''); }}>Hủy</button>
+              <button className="button sac-danger-button" type="button" disabled={deleting || deleteReason.trim().length < 10} onClick={() => void deleteTemporaryObject()}><LuTrash2 aria-hidden="true" />{deleting ? 'Đang xóa…' : 'Xác nhận xóa'}</button>
+            </div>
+          </section>
+        </div>, document.body) : null}
+    </div>
+  );
 }

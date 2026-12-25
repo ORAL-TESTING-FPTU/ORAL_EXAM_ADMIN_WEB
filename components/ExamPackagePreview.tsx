@@ -1,4 +1,4 @@
-import { LuBookOpen, LuChevronDown, LuClock3, LuFileText, LuHash } from 'react-icons/lu';
+import { LuChevronDown } from 'react-icons/lu';
 import ExamAudioPlayer from './ExamAudioPlayer';
 import { plainText } from '@/utils/plainText';
 
@@ -105,17 +105,15 @@ export default function ExamPackagePreview({ exam, importedExam }: {
     <div className="exam-review">
       <header className="exam-review-header">
         <div className="exam-review-title-row">
-          <span className="exam-review-icon"><LuBookOpen aria-hidden="true" /></span>
           <div className="exam-review-title">
-            <p className="eyebrow">BẢN ĐỀ ĐÃ GHIM TRONG CA</p>
             <h1>{form.title}</h1>
-            <p>{form.courseCode} <span>·</span> Form {form.formNo} <span>·</span> Revision {importedExam.revisionNo}</p>
+            <p>{form.courseCode} · Form {form.formNo} · Revision {importedExam.revisionNo}<span className="exam-review-pinned"><i aria-hidden="true" />Đã ghim trong ca</span></p>
           </div>
         </div>
         <div className="exam-review-summary" aria-label="Thông tin đề thi">
-          <span><LuClock3 aria-hidden="true" /><strong>{form.totalMinutes} phút</strong></span>
-          <span><LuFileText aria-hidden="true" /><strong>{form.parts.length} phần</strong></span>
-          <span><LuHash aria-hidden="true" /><strong>{form.totalPoints} điểm</strong></span>
+          <span><strong>{form.totalMinutes}</strong> phút</span>
+          <span><strong>{form.parts.length}</strong> phần</span>
+          <span><strong>{form.totalPoints}</strong> điểm</span>
         </div>
       </header>
 
@@ -140,7 +138,7 @@ export default function ExamPackagePreview({ exam, importedExam }: {
             return <details className="exam-review-part" key={part.sourceId} open={partIndex === 0}>
               <summary>
                 <span className="exam-review-part-number">{String(part.partNo).padStart(2, '0')}</span>
-                <span className="exam-review-part-copy"><small>PHẦN {part.partNo} · {prettyLabel(part.skill)}</small><strong>{part.title}</strong><span>{part.sections.length} mục · {questionCount} câu{partDescription ? ` · ${partDescription}` : ''}</span></span>
+                <span className="exam-review-part-copy"><strong>{part.title}</strong><span>{part.sections.length} mục · {questionCount} câu · {prettyLabel(part.skill)}{partDescription ? ` · ${partDescription}` : ''}</span></span>
                 <span className="exam-review-part-stats"><strong>{durationLabel(part.timeLimitSec)}</strong><small>{part.weightPct}% · {part.rawPoints} điểm</small></span>
                 <LuChevronDown className="exam-review-chevron" aria-hidden="true" />
               </summary>
