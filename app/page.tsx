@@ -19,6 +19,8 @@ import {
   LuHistory,
   LuHeadphones,
   LuListChecks,
+  LuLock,
+  LuLockOpen,
   LuClipboardList,
   LuLayoutDashboard,
   LuPlay,
@@ -51,6 +53,7 @@ type Candidate = {
   id: string; candidateRef: string; fullName: string; studentId: string | null;
   attendanceStatus?: 'PENDING' | 'PRESENT' | 'ABSENT'; attendanceUpdatedAt?: string | null;
 };
+type CandidateLock = { reason: string; lockedAt: string; lockedBy: string; lockedByName?: string | null };
 type CandidateProgress = Candidate & {
   submissionStatus: string | null;
   examStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'DISCONNECTED' | 'SUBMITTED' | 'LOCKED';
@@ -60,6 +63,8 @@ type CandidateProgress = Candidate & {
   updatedAt: string | null;
   reentryApprovedAt: string | null;
   reentryReason: string | null;
+  lock?: CandidateLock | null;
+  violationCount?: number;
 };
 type Session = {
   id: string; code: string; name: string; subject: string; startsAt: string; endsAt: string;
@@ -73,7 +78,7 @@ type StudentActivityEntry = {
   id: string; studentId: string | null; studentName: string | null; candidateRef: string | null;
   sessionId: string | null; sessionCode: string | null; submissionId: string | null;
   action: string; source: 'SERVER' | 'CLIENT'; partIndex: number | null;
-  sectionIndex: number | null; questionIndex: number | null; createdAt: string;
+  sectionIndex: number | null; questionIndex: number | null; detail?: string | null; createdAt: string;
 };
 const activityActionLabels: Record<string, string> = {
   STUDENT_LOGIN: 'Đăng nhập', EXAM_LIST_VIEWED: 'Mở danh sách ca', EXAM_STARTED: 'Bắt đầu bài thi',
@@ -84,7 +89,20 @@ const activityActionLabels: Record<string, string> = {
   EXAM_FINISHED_CLIENT: 'Kết thúc trên máy sinh viên',
   EXAM_REENTRY_APPROVED: 'Duyệt cho vào lại bài thi',
   EXAMINER_FLAG: 'Giám khảo tự động yêu cầu kiểm tra',
+  WINDOW_FOCUS_LOST: 'Thoát màn hình thi (mất focus)',
+  WINDOW_FOCUS_RESTORED: 'Quay lại màn hình thi',
+  BLOCKED_KEY_COMBINATION: 'Phím/tổ hợp phím bị chặn',
+  EXAM_CLOSE_ATTEMPTED: 'Cố gắng đóng ứng dụng thi',
+  EXAM_LOCKED_BY_PROCTOR: 'Giám thị khóa bài thi',
+  EXAM_UNLOCKED_BY_PROCTOR: 'Giám thị mở khóa bài thi',
 };
+const blockedKeyLabels: Record<string, string> = {
+  ALT_TAB: 'Alt+Tab', WIN_KEY: 'Phím Windows', ALT_F4: 'Alt+F4', ALT_ESC: 'Alt+Esc',
+  CTRL_ESC: 'Ctrl+Esc', CTRL_SHIFT_ESC: 'Ctrl+Shift+Esc', F11: 'F11', F12: 'F12',
+  PRINT_SCREEN: 'Print Screen', ALT_SPACE: 'Alt+Space',
+};
+const securityWarningActions = new Set(['WINDOW_FOCUS_LOST', 'BLOCKED_KEY_COMBINATION', 'EXAM_CLOSE_ATTEMPTED']);
+const activityDetailLabel = (detail: string) => blockedKeyLabels[detail] ?? detail;
 
 const statusLabel: Record<string, string> = { DRAFT: 'Nháp', SCHEDULED: 'Đã lên lịch', IN_PROGRESS: 'Đang thi', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
 const dateLabel = (value: string) => new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -129,6 +147,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       EXAM_NOT_STARTED: 'Sinh viên chưa bắt đầu bài thi.',
       SUBMISSION_ALREADY_SUBMITTED: 'Bài thi đã có biên nhận và không thể vào lại.',
       REENTRY_REASON_REQUIRED: 'Vui lòng nhập lý do duyệt vào lại.',
+      CANDIDATE_ALREADY_LOCKED: 'Máy thi của thí sinh này đã bị khóa.',
+      CANDIDATE_NOT_LOCKED: 'Máy thi của thí sinh này chưa bị khóa.',
+      EXAM_LOCK_NOT_ALLOWED: 'Không thể khóa/mở khóa máy thi ở trạng thái hiện tại của bài thi.',
       SESSION_NOT_FOUND: 'Không tìm thấy ca thi. Hãy làm mới dữ liệu.',
       FORM_SOURCE_ID_REQUIRED: 'Vui lòng nhập và lưu mã nguồn đề trước khi tải.',
       FORM_SOURCE_ID_CHANGED: 'Mã nguồn đề đã thay đổi trong lúc tải. Hãy làm mới dữ liệu và thử lại.',
@@ -193,6 +214,10 @@ export default function AdminDashboard() {
   const [reentryCandidate, setReentryCandidate] = useState<CandidateProgress | null>(null);
   const [reentryReason, setReentryReason] = useState('Mất kết nối hoặc sự cố bất ngờ');
   const [reentrySubmitting, setReentrySubmitting] = useState(false);
+  const [lockDialog, setLockDialog] = useState<{ candidate: CandidateProgress; mode: 'lock' | 'unlock' } | null>(null);
+  const [lockReason, setLockReason] = useState('');
+  const [lockSubmitting, setLockSubmitting] = useState(false);
+  const [lockDialogError, setLockDialogError] = useState('');
   const [progressPage, setProgressPage] = useState(1);
   const [progressPageSize, setProgressPageSize] = useState(10);
   const [candidateStudentId, setCandidateStudentId] = useState('');
@@ -310,6 +335,15 @@ export default function AdminDashboard() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [reentryCandidate, reentrySubmitting]);
+
+  useEffect(() => {
+    if (!lockDialog) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !lockSubmitting) setLockDialog(null);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lockDialog, lockSubmitting]);
 
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
   useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setCandidatePage(1); setCandidateSearch(''); }, [selected?.id]);
@@ -636,6 +670,40 @@ export default function AdminDashboard() {
       setProgressRefreshKey((value) => value + 1);
     }
   }
+
+  function openLockDialog(candidate: CandidateProgress, mode: 'lock' | 'unlock') {
+    setLockDialog({ candidate, mode });
+    setLockReason('');
+    setLockDialogError('');
+  }
+
+  async function submitCandidateLock() {
+    if (!selected || !lockDialog) return;
+    const { candidate, mode } = lockDialog;
+    const trimmedReason = lockReason.trim();
+    if (mode === 'lock' && !trimmedReason) {
+      setLockDialogError('Vui lòng nhập lý do khóa máy thi.');
+      return;
+    }
+    if (trimmedReason.length > 500) {
+      setLockDialogError('Lý do không được vượt quá 500 ký tự.');
+      return;
+    }
+    setLockSubmitting(true);
+    setLockDialogError('');
+    setNotice('');
+    try {
+      await request(
+        `/api/v1/exam-sessions/${selected.id}/candidates/${candidate.id}/${mode}`,
+        { method: 'POST', body: JSON.stringify(mode === 'lock' ? { reason: trimmedReason } : trimmedReason ? { reason: trimmedReason } : {}) },
+      );
+      setNotice(mode === 'lock' ? `Đã khóa máy thi của ${candidate.fullName}.` : `Đã mở khóa máy thi của ${candidate.fullName}.`);
+      setLockDialog(null);
+      setProgressRefreshKey((value) => value + 1);
+    } catch (cause) {
+      setLockDialogError(cause instanceof Error ? cause.message : 'Thao tác thất bại.');
+    } finally { setLockSubmitting(false); }
+  }
   async function removeCandidate(candidateId: string) {
     if (!selected) return;
     await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}`, { method: 'DELETE' }), 'Đã xóa thí sinh khỏi ca thi.');
@@ -943,17 +1011,27 @@ export default function AdminDashboard() {
                       <div className="progress-summary-item"><span className="progress-summary-dot locked" /><span>Đã khóa</span><strong>{progressCounts.LOCKED}</strong></div>
                     </div> : null}
                     {progressErrorLabel ? <div className="progress-error" role="alert">{progressErrorLabel}</div> : null}
-                     {currentProgressCandidates.length ? <><div className="progress-table-card"><div className="progress-table-wrap"><table className="progress-table"><colgroup><col className="progress-col-index" /><col className="progress-col-name" /><col className="progress-col-student-id" /><col className="progress-col-status" /><col className="progress-col-started" /><col className="progress-col-action" /></colgroup><thead><tr><th>STT</th><th>Họ và tên</th><th>MSSV</th><th>Trạng thái bài thi</th><th>Bắt đầu</th><th>Thao tác</th></tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => <tr key={candidate.id}>
+                     {currentProgressCandidates.length ? <><div className="progress-table-card"><div className="progress-table-wrap"><table className="progress-table"><colgroup><col className="progress-col-index" /><col className="progress-col-name" /><col className="progress-col-student-id" /><col className="progress-col-status" /><col className="progress-col-started" /><col className="progress-col-action" /></colgroup><thead><tr><th>STT</th><th>Họ và tên</th><th>MSSV</th><th>Trạng thái bài thi</th><th>Bắt đầu</th><th>Thao tác</th></tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => {
+                      const violationCount = candidate.violationCount ?? 0;
+                      const canModerate = ['ADMIN', 'COUNCIL', 'PROCTOR'].includes(user.role);
+                      const canReenter = canModerate && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && candidate.examStatus === 'DISCONNECTED' && candidate.connectionStatus === 'OFFLINE';
+                      const canUnlock = canModerate && Boolean(candidate.lock);
+                      const canLock = canModerate && !candidate.lock && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && (candidate.examStatus === 'IN_PROGRESS' || candidate.examStatus === 'DISCONNECTED');
+                      const lockTooltip = candidate.lock ? `Lý do: ${candidate.lock.reason}${candidate.lock.lockedByName || candidate.lock.lockedBy ? ` · Khóa bởi: ${candidate.lock.lockedByName ?? candidate.lock.lockedBy}` : ''}${candidate.lock.lockedAt ? ` · ${dateLabel(candidate.lock.lockedAt)}` : ''}` : undefined;
+                      return <tr key={candidate.id}>
                       <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                       <td><div className="progress-student"><strong>{candidate.fullName}</strong></div></td>
                       <td className="progress-student-id">{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</td>
-                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'DISCONNECTED' ? 'Mất kết nối' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}</div></td>
+                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'DISCONNECTED' ? 'Mất kết nối' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}<small className={`progress-violation-count ${violationCount > 0 ? 'has-violations' : ''}`}>Vi phạm: {violationCount}</small></div></td>
                        <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                        <td className="progress-reentry-cell">
                          {candidate.reentryApprovedAt ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt {dateLabel(candidate.reentryApprovedAt)}</small> : null}
-                         {['ADMIN', 'COUNCIL', 'PROCTOR'].includes(user.role) && selected.status === 'IN_PROGRESS' && candidate.studentId && candidate.examStatus === 'DISCONNECTED' && candidate.connectionStatus === 'OFFLINE' ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : <span className="table-muted">—</span>}
+                         {canReenter ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : null}
+                         {canUnlock ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : canLock ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa máy</button> : null}
+                         {!candidate.reentryApprovedAt && !canReenter && !canUnlock && !canLock ? <span className="table-muted">—</span> : null}
                        </td>
-                    </tr>)}</tbody></table></div><div className="session-table-pagination progress-pagination">
+                    </tr>;
+                    })}</tbody></table></div><div className="session-table-pagination progress-pagination">
                       <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleProgress}–{lastVisibleProgress}</strong> trong <strong>{currentProgressCandidates.length}</strong> sinh viên</span>
                       <div className="session-pagination-controls"><button type="button" disabled={currentProgressPage <= 1} aria-label="Trang trước" onClick={() => setProgressPage(currentProgressPage - 1)}>Trước</button><span>Trang <strong>{currentProgressPage}</strong> / {progressPageCount}</span><button type="button" disabled={currentProgressPage >= progressPageCount} aria-label="Trang sau" onClick={() => setProgressPage(currentProgressPage + 1)}>Sau</button></div>
                       <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(progressPageSize)} onChange={(value) => { setProgressPageSize(Number(value)); setProgressPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
@@ -1073,7 +1151,7 @@ export default function AdminDashboard() {
                       <td className="session-table-name">{log.studentName || 'Tài khoản đã xóa'}</td>
                       <td>{log.studentId || '—'}</td>
                       <td>{log.sessionCode || '—'}</td>
-                      <td><span className={`activity-action ${log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{activityActionLabels[log.action] ?? log.action}</span>{log.action === 'CLOCK_CHANGE_DETECTED' ? <small className="activity-guidance">Giữ nguyên máy, không tự chỉnh giờ; đối chiếu thời điểm ghi âm với nhật ký máy chủ.</small> : null}</td>
+                      <td><span className={`activity-action ${securityWarningActions.has(log.action) ? 'security-warning' : log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{activityActionLabels[log.action] ?? log.action}</span>{log.detail ? <small className="activity-detail" title={log.detail}>{activityDetailLabel(log.detail)}</small> : null}{log.action === 'CLOCK_CHANGE_DETECTED' ? <small className="activity-guidance">Giữ nguyên máy, không tự chỉnh giờ; đối chiếu thời điểm ghi âm với nhật ký máy chủ.</small> : null}</td>
                       <td className="activity-position">{log.partIndex ? `Phần ${log.partIndex}` : ''}{log.sectionIndex ? ` · Mục ${log.sectionIndex}` : ''}{log.questionIndex ? ` · Câu ${log.questionIndex}` : ''}{!log.partIndex && !log.sectionIndex && !log.questionIndex ? '—' : ''}</td>
                       <td><span className={`activity-source ${log.source.toLowerCase()}`}>{log.source === 'CLIENT' ? 'Máy thi' : 'Máy chủ'}</span></td>
                     </tr>)}
@@ -1158,6 +1236,23 @@ export default function AdminDashboard() {
               <label className="reentry-reason-field">Lý do duyệt<textarea autoFocus rows={3} maxLength={500} value={reentryReason} onChange={(event) => setReentryReason(event.target.value)} placeholder="Nhập lý do để lưu vào nhật ký…" /></label>
             </div>
             <footer className="reentry-modal-actions"><button className="button secondary" type="button" disabled={reentrySubmitting} onClick={() => setReentryCandidate(null)}>Hủy</button><button className="button primary" type="button" disabled={reentrySubmitting || reentryReason.trim().length < 3} onClick={() => void approveReentry()}><LuRotateCcw aria-hidden="true" />{reentrySubmitting ? 'Đang duyệt…' : 'Duyệt cho vào lại'}</button></footer>
+          </section>
+        </div> : null}
+        {lockDialog ? <div className="reentry-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !lockSubmitting) setLockDialog(null); }}>
+          <section className="reentry-modal" role="dialog" aria-modal="true" aria-labelledby="lock-modal-title">
+            <header className="reentry-modal-head">
+              <div><p className="eyebrow">GIÁM SÁT BÀI THI</p><h2 id="lock-modal-title">{lockDialog.mode === 'lock' ? 'Khóa máy thi' : 'Mở khóa máy thi'}</h2></div>
+              <button className="icon-button" type="button" aria-label="Đóng hộp thoại" disabled={lockSubmitting} onClick={() => setLockDialog(null)}><LuX aria-hidden="true" /></button>
+            </header>
+            <div className="reentry-modal-body">
+              <div className="reentry-candidate"><span className="avatar" aria-hidden="true">{lockDialog.candidate.fullName.slice(0, 1).toUpperCase()}</span><div><strong>{lockDialog.candidate.fullName}</strong><span>{lockDialog.candidate.candidateRef}{lockDialog.candidate.studentId ? ` · ${lockDialog.candidate.studentId}` : ''}</span></div></div>
+              <p className="reentry-modal-description">{lockDialog.mode === 'lock' ? 'Máy thi của sinh viên sẽ bị khóa ngay lập tức và không thể tiếp tục làm bài cho đến khi được mở khóa. Chỉ khóa khi phát hiện vi phạm quy chế thi.' : 'Sinh viên sẽ tiếp tục làm bài trên máy thi của mình. Lý do mở khóa là tùy chọn nhưng nên ghi rõ để phục vụ đối chiếu.'}</p>
+              {lockDialog.mode === 'unlock' && lockDialog.candidate.lock ? <p className="reentry-modal-description lock-modal-current-reason"><strong>Lý do khóa hiện tại:</strong> {lockDialog.candidate.lock.reason}</p> : null}
+              <label className="reentry-reason-field">{lockDialog.mode === 'lock' ? 'Lý do khóa (bắt buộc)' : 'Lý do mở khóa (tùy chọn)'}<textarea autoFocus rows={3} maxLength={500} value={lockReason} onChange={(event) => setLockReason(event.target.value)} placeholder={lockDialog.mode === 'lock' ? 'VD: Sử dụng tài liệu ngoài, trao đổi với người khác…' : 'Nhập lý do để lưu vào nhật ký…'} /></label>
+              <small className="lock-modal-counter">{lockReason.trim().length}/500 ký tự</small>
+              {lockDialogError ? <div className="lock-modal-error" role="alert">{lockDialogError}</div> : null}
+            </div>
+            <footer className="reentry-modal-actions"><button className="button secondary" type="button" disabled={lockSubmitting} onClick={() => setLockDialog(null)}>Hủy</button><button className="button primary" type="button" disabled={lockSubmitting || (lockDialog.mode === 'lock' && !lockReason.trim())} onClick={() => void submitCandidateLock()}>{lockDialog.mode === 'lock' ? <LuLock aria-hidden="true" /> : <LuLockOpen aria-hidden="true" />}{lockSubmitting ? 'Đang xử lý…' : lockDialog.mode === 'lock' ? 'Khóa máy' : 'Mở khóa'}</button></footer>
           </section>
         </div> : null}
       </section>
