@@ -29,6 +29,7 @@ import {
   LuScrollText,
   LuSearch,
   LuShieldAlert,
+  LuTriangleAlert,
   LuUserCheck,
   LuUserRoundPlus,
   LuUsers,
@@ -58,7 +59,7 @@ type CandidateLock = { reason: string; lockedAt: string; lockedBy: string; locke
 type CandidateProgress = Candidate & {
   submissionId: string | null;
   submissionStatus: string | null;
-  examStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'DISCONNECTED' | 'SUBMITTED' | 'LOCKED';
+  examStatus: 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'LOCKED';
   connectionStatus: 'ONLINE' | 'OFFLINE' | 'UNKNOWN' | 'NOT_APPLICABLE';
   lastSeenAt: string | null;
   startedAt: string | null;
@@ -67,6 +68,7 @@ type CandidateProgress = Candidate & {
   reentryReason: string | null;
   lock?: CandidateLock | null;
   violationCount?: number;
+  reentryPending: boolean;
 };
 type CandidateRecordings = {
   submissionId: string | null;
@@ -75,7 +77,7 @@ type CandidateRecordings = {
   questionCount: number;
   recordings: Array<{ id: string; status: string; late: boolean }>;
 };
-type MonitorFilter = 'all' | 'NOT_STARTED' | 'IN_PROGRESS' | 'DISCONNECTED' | 'SUBMITTED' | 'LOCKED' | 'late' | 'missing';
+type MonitorFilter = 'all' | CandidateProgress['examStatus'] | 'late' | 'missing';
 type Session = {
   id: string; code: string; name: string; subject: string; startsAt: string; endsAt: string;
 
@@ -114,6 +116,7 @@ const blockedKeyLabels: Record<string, string> = {
 };
 const securityWarningActions = new Set(['WINDOW_FOCUS_LOST', 'BLOCKED_KEY_COMBINATION', 'EXAM_CLOSE_ATTEMPTED']);
 const ACTIVITY_FEED_PAGE_SIZE = 20;
+const violationLogActions = new Set([...securityWarningActions, 'CLOCK_CHANGE_DETECTED', 'EXAMINER_FLAG']);
 const activityDetailLabel = (detail: string) => blockedKeyLabels[detail] ?? detail;
 
 type SystemLogEntry = {
@@ -138,6 +141,7 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
   const [pageCount, setPageCount] = useState(1);
   const [page, setPage] = useState(1);
   const [action, setAction] = useState('');
+  const [violationsOnly, setViolationsOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [connection, setConnection] = useState<'connecting' | 'live' | 'reconnecting' | 'disconnected' | 'static'>(sessionStatus === 'IN_PROGRESS' ? 'connecting' : 'static');
@@ -147,7 +151,8 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
     setLoading(true);
     try {
       const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-      if (action) query.set('action', action);
+      if (violationsOnly) query.set('violationsOnly', 'true');
+      else if (action) query.set('action', action);
       const result = await request<{ logs: StudentActivityEntry[]; total: number; pageCount: number }>(`/api/v1/exam-sessions/${sessionId}/activity?${query}`);
       setLogs(result.logs);
       setTotal(result.total);
@@ -158,7 +163,7 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
     } finally {
       setLoading(false);
     }
-  }, [sessionId, page, action]);
+  }, [sessionId, page, action, violationsOnly]);
 
   useEffect(() => { void load(); }, [load, refreshKey]);
 
@@ -187,26 +192,31 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
 
   const connectionLabel = connection === 'live' ? 'Trực tiếp' : connection === 'reconnecting' ? 'Đang kết nối lại...' : connection === 'disconnected' ? 'Mất kết nối' : connection === 'static' ? 'Ca đã đóng · dữ liệu lưu' : 'Đang kết nối...';
 
-  return <section className="progress-monitor" aria-label="Nhật ký trực tiếp ca thi">
+  return <section className="progress-monitor live-log-monitor" aria-label="Nhật ký trực tiếp ca thi">
     <div className="progress-monitor-head">
       <div><h3>Nhật ký trực tiếp</h3><p>{sessionStatus === 'IN_PROGRESS' ? 'Sự kiện từ máy sinh viên cập nhật ngay khi phát sinh, mới nhất trước.' : 'Toàn bộ sự kiện đã ghi của ca thi, mới nhất trước.'}</p></div>
       <div className="progress-monitor-tools">
         <span className={`progress-connection ${connection}`}><i aria-hidden="true" />{connectionLabel}</span>
-        <DropdownSelect className="dropdown-select-compact" ariaLabel="Lọc theo hoạt động" value={action} onChange={(value) => { setAction(value); setPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
+        {violationsOnly ? <span className="live-log-violation-total"><LuTriangleAlert aria-hidden="true" />{total} vi phạm</span> : null}
+        <button className={`button secondary live-log-violation-toggle ${violationsOnly ? 'is-on' : ''}`} type="button" aria-pressed={violationsOnly} onClick={() => { setViolationsOnly((value) => !value); setAction(''); setPage(1); }}><LuTriangleAlert aria-hidden="true" />Chỉ vi phạm</button>
+        <DropdownSelect className="live-log-action-filter" ariaLabel="Lọc theo hoạt động" value={action} onChange={(value) => { setAction(value); setViolationsOnly(false); setPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
         <button className="button secondary" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button>
       </div>
     </div>
     {error ? <div className="progress-error" role="alert">{error}</div> : null}
     {loading && !logs.length ? <div className="activity-empty">Đang tải nhật ký ca thi…</div> : logs.length ? <>
       <div className="progress-table-card"><div className="progress-table-wrap"><table className="session-table activity-table"><thead><tr><th>Thời điểm</th><th>Sinh viên</th><th>MSSV</th><th>Hoạt động</th><th>Vị trí</th><th>Nguồn</th></tr></thead><tbody>
-        {logs.map((log) => <tr key={log.id}>
+        {logs.map((log) => {
+          const isViolation = violationLogActions.has(log.action);
+          return <tr key={log.id} className={isViolation ? 'live-log-violation-row' : log.action === 'EXAM_LOCKED_BY_PROCTOR' ? 'live-log-lock-row' : undefined}>
           <td className="activity-time">{dateLabel(log.createdAt)}</td>
           <td className="session-table-name">{log.studentName || 'Tài khoản đã xóa'}</td>
           <td>{log.studentId || '—'}</td>
-          <td><span className={`activity-action ${securityWarningActions.has(log.action) || log.action === 'EXAM_LOCKED_BY_PROCTOR' ? 'security-warning' : log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{activityActionLabels[log.action] ?? log.action}</span>{log.detail ? <small className="activity-detail" title={log.detail}>{activityDetailLabel(log.detail)}</small> : null}</td>
+          <td><span className={`activity-action ${isViolation ? 'is-violation' : log.action === 'EXAM_LOCKED_BY_PROCTOR' ? 'is-lock' : log.action === 'EXAM_UNLOCKED_BY_PROCTOR' ? 'is-unlock' : log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{isViolation ? <LuTriangleAlert aria-hidden="true" /> : log.action === 'EXAM_LOCKED_BY_PROCTOR' ? <LuLock aria-hidden="true" /> : log.action === 'EXAM_UNLOCKED_BY_PROCTOR' ? <LuLockOpen aria-hidden="true" /> : null}{activityActionLabels[log.action] ?? log.action}</span>{log.detail ? <small className="activity-detail" title={log.detail}>{activityDetailLabel(log.detail)}</small> : null}</td>
           <td className="activity-position">{log.partIndex ? `Phần ${log.partIndex}` : ''}{log.sectionIndex ? ` · Mục ${log.sectionIndex}` : ''}{log.questionIndex ? ` · Câu ${log.questionIndex}` : ''}{!log.partIndex && !log.sectionIndex && !log.questionIndex ? '—' : ''}</td>
           <td><span className={`activity-source ${log.source.toLowerCase()}`}>{log.source === 'CLIENT' ? 'Máy thi' : 'Máy chủ'}</span></td>
-        </tr>)}
+        </tr>;
+        })}
       </tbody></table></div>
       <div className="session-table-pagination">
         <span className="session-pagination-summary">Hiển thị <strong>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)}</strong> trong <strong>{total}</strong> sự kiện</span>
@@ -697,7 +707,7 @@ export default function AdminDashboard() {
   const progressCounts = currentProgressCandidates.reduce((counts, candidate) => {
     counts[candidate.examStatus] += 1;
     return counts;
-  }, { NOT_STARTED: 0, IN_PROGRESS: 0, DISCONNECTED: 0, SUBMITTED: 0, LOCKED: 0 });
+  }, { NOT_STARTED: 0, IN_PROGRESS: 0, SUBMITTED: 0, LOCKED: 0 });
   const monitorAudioTotals = canViewSubmissions ? currentProgressCandidates.reduce((totals, candidate) => {
     const audio = monitorAudioByCandidate[candidate.id];
     if (audio) {
@@ -1277,7 +1287,6 @@ export default function AdminDashboard() {
                     {hasProgressSnapshot && !progressError ? <div className="progress-summary" aria-label="Tổng quan tiến độ">
                       <div className="progress-summary-item"><span className="progress-summary-dot not-started" /><span>Chưa vào thi</span><strong>{progressCounts.NOT_STARTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot in-progress" /><span>Đang làm bài</span><strong>{progressCounts.IN_PROGRESS}</strong></div>
-                      <div className="progress-summary-item"><span className="progress-summary-dot disconnected" /><span>Mất kết nối</span><strong>{progressCounts.DISCONNECTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot submitted" /><span>Đã nộp</span><strong>{progressCounts.SUBMITTED}</strong></div>
                       <div className="progress-summary-item"><span className="progress-summary-dot locked" /><span>Đã khóa</span><strong>{progressCounts.LOCKED}</strong></div>
                     </div> : null}
@@ -1285,22 +1294,22 @@ export default function AdminDashboard() {
                      {currentProgressCandidates.length ? <><div className="progress-table-card"><div className="progress-table-wrap"><table className="progress-table"><colgroup><col className="progress-col-index" /><col className="progress-col-name" /><col className="progress-col-student-id" /><col className="progress-col-status" /><col className="progress-col-started" /><col className="progress-col-action" /></colgroup><thead><tr><th>STT</th><th>Họ và tên</th><th>MSSV</th><th>Trạng thái bài thi</th><th>Bắt đầu</th><th>Thao tác</th></tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => {
                       const violationCount = candidate.violationCount ?? 0;
                       const canModerate = ['ADMIN', 'COUNCIL', 'PROCTOR'].includes(user.role);
-                      const offlineAttempt = candidate.connectionStatus === 'OFFLINE' && (candidate.examStatus === 'DISCONNECTED' || (candidate.examStatus === 'LOCKED' && !candidate.lock && candidate.submissionStatus === 'OPEN'));
-                      const canReenter = canModerate && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && offlineAttempt;
+                      const lockedForReentry = candidate.examStatus === 'LOCKED' && candidate.submissionStatus === 'OPEN' && candidate.connectionStatus === 'OFFLINE';
+                      const canReenter = canModerate && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && lockedForReentry && !candidate.reentryPending;
                       const canUnlock = canModerate && Boolean(candidate.lock);
-                      const canLock = canModerate && !candidate.lock && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && (candidate.examStatus === 'IN_PROGRESS' || candidate.examStatus === 'DISCONNECTED');
+                      const canLock = canModerate && !candidate.lock && selected.status === 'IN_PROGRESS' && Boolean(candidate.studentId) && (candidate.examStatus === 'IN_PROGRESS' || lockedForReentry);
                       const lockTooltip = candidate.lock ? `Lý do: ${candidate.lock.reason}${candidate.lock.lockedByName || candidate.lock.lockedBy ? ` · Khóa bởi: ${candidate.lock.lockedByName ?? candidate.lock.lockedBy}` : ''}${candidate.lock.lockedAt ? ` · ${dateLabel(candidate.lock.lockedAt)}` : ''}` : undefined;
                       return <tr key={candidate.id}>
                       <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                       <td><div className="progress-student"><strong>{candidate.fullName}</strong></div></td>
                       <td className="progress-student-id">{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</td>
-                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'DISCONNECTED' ? 'Mất kết nối' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}<small className={`progress-violation-count ${violationCount > 0 ? 'has-violations' : ''}`}>Vi phạm: {violationCount}</small></div></td>
+                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.examStatus === 'IN_PROGRESS' && (candidate.connectionStatus === 'ONLINE' || candidate.connectionStatus === 'UNKNOWN') ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : 'Đang xác định'}</small> : null}{candidate.lock ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}<small className={`progress-violation-count ${violationCount > 0 ? 'has-violations' : ''}`}>Vi phạm: {violationCount}</small></div></td>
                        <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                        <td className="progress-reentry-cell">
-                         {candidate.reentryApprovedAt ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt {dateLabel(candidate.reentryApprovedAt)}</small> : null}
+                         {candidate.reentryPending ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt · Chờ sinh viên vào lại</small> : null}
                          {canReenter ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : null}
                          {canUnlock ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" disabled={busy} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : canLock ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" disabled={busy} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa máy</button> : null}
-                         {!candidate.reentryApprovedAt && !canReenter && !canUnlock && !canLock ? <span className="table-muted">—</span> : null}
+                         {!candidate.reentryPending && !canReenter && !canUnlock && !canLock ? <span className="table-muted">—</span> : null}
                        </td>
                     </tr>;
                     })}</tbody></table></div><div className="session-table-pagination progress-pagination">
