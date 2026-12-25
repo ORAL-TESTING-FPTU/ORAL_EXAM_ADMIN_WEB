@@ -43,6 +43,7 @@ import DataTable from '@/components/DataTable';
 import SubmissionLibrary from '@/components/SubmissionLibrary';
 import RecordingOperations from '@/components/RecordingOperations';
 import SystemAdminConsole from '@/components/SystemAdminConsole';
+import LockCandidateModal from '@/components/LockCandidateModal';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type User = { id: string; email: string; fullName: string; role: 'ADMIN' | 'COUNCIL' | 'PROCTOR'; isActive?: boolean; createdAt?: string };
@@ -342,9 +343,6 @@ export default function AdminDashboard() {
   const [reentryReason, setReentryReason] = useState('Mất kết nối hoặc sự cố bất ngờ');
   const [reentrySubmitting, setReentrySubmitting] = useState(false);
   const [lockDialog, setLockDialog] = useState<{ candidate: CandidateProgress; mode: 'lock' | 'unlock' } | null>(null);
-  const [lockReason, setLockReason] = useState('');
-  const [lockSubmitting, setLockSubmitting] = useState(false);
-  const [lockDialogError, setLockDialogError] = useState('');
   const [progressPage, setProgressPage] = useState(1);
   const [progressPageSize, setProgressPageSize] = useState(10);
   const [candidateStudentId, setCandidateStudentId] = useState('');
@@ -574,15 +572,6 @@ export default function AdminDashboard() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [reentryCandidate, reentrySubmitting]);
-
-  useEffect(() => {
-    if (!lockDialog) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !lockSubmitting) setLockDialog(null);
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lockDialog, lockSubmitting]);
 
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
   useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setCandidatePage(1); setCandidateSearch(''); setMonitorSearch(''); setMonitorFilter('all'); setProgressPage(1); setMonitorSubmissionId(''); setCandidateRecordings(null); }, [selected?.id]);
@@ -965,39 +954,24 @@ export default function AdminDashboard() {
     }
   }
 
+  const closeLockDialog = useCallback(() => setLockDialog(null), []);
+
   function openLockDialog(candidate: CandidateProgress, mode: 'lock' | 'unlock') {
     setLockDialog({ candidate, mode });
-    setLockReason('');
-    setLockDialogError('');
   }
 
-  async function submitCandidateLock() {
+  const submitCandidateLock = useCallback(async (trimmedReason: string) => {
     if (!selected || !lockDialog) return;
     const { candidate, mode } = lockDialog;
-    const trimmedReason = lockReason.trim();
-    if (mode === 'lock' && !trimmedReason) {
-      setLockDialogError('Vui lòng nhập lý do khóa máy thi.');
-      return;
-    }
-    if (trimmedReason.length > 500) {
-      setLockDialogError('Lý do không được vượt quá 500 ký tự.');
-      return;
-    }
-    setLockSubmitting(true);
-    setLockDialogError('');
     setNotice('');
-    try {
-      await request(
-        `/api/v1/exam-sessions/${selected.id}/candidates/${candidate.id}/${mode}`,
-        { method: 'POST', body: JSON.stringify(mode === 'lock' ? { reason: trimmedReason } : trimmedReason ? { reason: trimmedReason } : {}) },
-      );
-      setNotice(mode === 'lock' ? `Đã khóa máy thi của ${candidate.fullName}.` : `Đã mở khóa máy thi của ${candidate.fullName}.`);
-      setLockDialog(null);
-      setProgressRefreshKey((value) => value + 1);
-    } catch (cause) {
-      setLockDialogError(cause instanceof Error ? cause.message : 'Thao tác thất bại.');
-    } finally { setLockSubmitting(false); }
-  }
+    await request(
+      `/api/v1/exam-sessions/${selected.id}/candidates/${candidate.id}/${mode}`,
+      { method: 'POST', body: JSON.stringify(mode === 'lock' ? { reason: trimmedReason } : trimmedReason ? { reason: trimmedReason } : {}) },
+    );
+    setNotice(mode === 'lock' ? `Đã khóa máy thi của ${candidate.fullName}.` : `Đã mở khóa máy thi của ${candidate.fullName}.`);
+    setLockDialog(null);
+    setProgressRefreshKey((value) => value + 1);
+  }, [selected, lockDialog]);
   async function removeCandidate(candidateId: string) {
     if (!selected) return;
     await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}`, { method: 'DELETE' }), 'Đã xóa thí sinh khỏi ca thi.');
@@ -1324,7 +1298,7 @@ export default function AdminDashboard() {
                        <td className="progress-reentry-cell">
                          {candidate.reentryApprovedAt ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt {dateLabel(candidate.reentryApprovedAt)}</small> : null}
                          {canReenter ? <button className="button secondary progress-reentry-button" type="button" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Cho vào lại</button> : null}
-                         {canUnlock ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : canLock ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" disabled={busy || lockSubmitting} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa máy</button> : null}
+                         {canUnlock ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" disabled={busy} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : canLock ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" disabled={busy} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa máy</button> : null}
                          {!candidate.reentryApprovedAt && !canReenter && !canUnlock && !canLock ? <span className="table-muted">—</span> : null}
                        </td>
                     </tr>;
@@ -1576,23 +1550,7 @@ export default function AdminDashboard() {
             <footer className="reentry-modal-actions"><button className="button secondary" type="button" disabled={reentrySubmitting} onClick={() => setReentryCandidate(null)}>Hủy</button><button className="button primary" type="button" disabled={reentrySubmitting || reentryReason.trim().length < 3} onClick={() => void approveReentry()}><LuRotateCcw aria-hidden="true" />{reentrySubmitting ? 'Đang duyệt…' : 'Duyệt cho vào lại'}</button></footer>
           </section>
         </div> : null}
-        {lockDialog ? <div className="reentry-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !lockSubmitting) setLockDialog(null); }}>
-          <section className="reentry-modal" role="dialog" aria-modal="true" aria-labelledby="lock-modal-title">
-            <header className="reentry-modal-head">
-              <div><p className="eyebrow">GIÁM SÁT BÀI THI</p><h2 id="lock-modal-title">{lockDialog.mode === 'lock' ? 'Khóa máy thi' : 'Mở khóa máy thi'}</h2></div>
-              <button className="icon-button" type="button" aria-label="Đóng hộp thoại" disabled={lockSubmitting} onClick={() => setLockDialog(null)}><LuX aria-hidden="true" /></button>
-            </header>
-            <div className="reentry-modal-body">
-              <div className="reentry-candidate"><span className="avatar" aria-hidden="true">{lockDialog.candidate.fullName.slice(0, 1).toUpperCase()}</span><div><strong>{lockDialog.candidate.fullName}</strong><span>{lockDialog.candidate.candidateRef}{lockDialog.candidate.studentId ? ` · ${lockDialog.candidate.studentId}` : ''}</span></div></div>
-              <p className="reentry-modal-description">{lockDialog.mode === 'lock' ? 'Máy thi của sinh viên sẽ bị khóa ngay lập tức và không thể tiếp tục làm bài cho đến khi được mở khóa. Chỉ khóa khi phát hiện vi phạm quy chế thi.' : 'Sinh viên sẽ tiếp tục làm bài trên máy thi của mình. Lý do mở khóa là tùy chọn nhưng nên ghi rõ để phục vụ đối chiếu.'}</p>
-              {lockDialog.mode === 'unlock' && lockDialog.candidate.lock ? <p className="reentry-modal-description lock-modal-current-reason"><strong>Lý do khóa hiện tại:</strong> {lockDialog.candidate.lock.reason}</p> : null}
-              <label className="reentry-reason-field">{lockDialog.mode === 'lock' ? 'Lý do khóa (bắt buộc)' : 'Lý do mở khóa (tùy chọn)'}<textarea autoFocus rows={3} maxLength={500} value={lockReason} onChange={(event) => setLockReason(event.target.value)} placeholder={lockDialog.mode === 'lock' ? 'VD: Sử dụng tài liệu ngoài, trao đổi với người khác…' : 'Nhập lý do để lưu vào nhật ký…'} /></label>
-              <small className="lock-modal-counter">{lockReason.trim().length}/500 ký tự</small>
-              {lockDialogError ? <div className="lock-modal-error" role="alert">{lockDialogError}</div> : null}
-            </div>
-            <footer className="reentry-modal-actions"><button className="button secondary" type="button" disabled={lockSubmitting} onClick={() => setLockDialog(null)}>Hủy</button><button className="button primary" type="button" disabled={lockSubmitting || (lockDialog.mode === 'lock' && !lockReason.trim())} onClick={() => void submitCandidateLock()}>{lockDialog.mode === 'lock' ? <LuLock aria-hidden="true" /> : <LuLockOpen aria-hidden="true" />}{lockSubmitting ? 'Đang xử lý…' : lockDialog.mode === 'lock' ? 'Khóa máy' : 'Mở khóa'}</button></footer>
-          </section>
-        </div> : null}
+        {lockDialog && selected ? <LockCandidateModal candidate={lockDialog.candidate} mode={lockDialog.mode} onClose={closeLockDialog} onSubmit={submitCandidateLock} /> : null}
       </section>
     </main>
   );
