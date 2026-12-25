@@ -840,15 +840,15 @@
 .live-log-monitor .progress-monitor-tools { flex-wrap: wrap; row-gap: 8px; }
 .live-log-action-filter { width: 260px; flex: 0 1 260px; min-width: 180px; }
 .live-log-action-filter .dropdown-select-option .dropdown-select-copy strong { white-space: normal; line-height: 1.35; }
-.session-table tbody tr.live-log-violation-row { background: #fdf1ef; }
-.session-table tbody tr.live-log-violation-row:hover { background: #fbe9e5; }
-.session-table tbody tr.live-log-violation-row td:first-child { box-shadow: inset 3px 0 0 #c65c50; }
-.session-table tbody tr.live-log-lock-row { background: #fbf6ea; }
-.session-table tbody tr.live-log-lock-row td:first-child { box-shadow: inset 3px 0 0 #d9a33b; }
-.activity-action.is-violation { background: #f6d7d2; color: #9c3a2e; font-weight: 700; }
+.session-table tbody tr.live-log-violation-row td:first-child { box-shadow: inset 2px 0 0 #c65c50; }
+.session-table tbody tr.live-log-lock-row td:first-child { box-shadow: inset 2px 0 0 #d9a33b; }
+.activity-action.is-violation { background: #fdeeee; color: #a63b32; }
 .activity-action.is-violation svg { width: 12px; height: 12px; flex: 0 0 12px; }
-.live-log-violation-toggle.is-on { background: #f6d7d2; border-color: #c65c50; color: #9c3a2e; font-weight: 700; }
-.live-log-violation-total { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #f6d7d2; color: #9c3a2e; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.activity-action.is-lock { background: #f7f0df; color: #8a6d2f; }
+.activity-action.is-lock svg,.activity-action.is-unlock svg { width: 12px; height: 12px; flex: 0 0 12px; }
+.activity-action.is-unlock { background: #eaf4ef; color: #26705c; }
+.live-log-violation-toggle.is-on { background: #fdeeee; border-color: #e4b6b0; color: #a63b32; font-weight: 600; }
+.live-log-violation-total { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #fdeeee; color: #a63b32; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .live-log-violation-total svg { width: 13px; height: 13px; }
 .progress-summary { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; margin-bottom: 16px; }
 .progress-summary-item { display: flex; min-height: 58px; align-items: center; gap: 9px; padding: 11px 13px; border: 1px solid #e8eeea; border-radius: 9px; background: #fafcfb; color: #687970; font-size: 11px; }
@@ -917,7 +917,7 @@
 .activity-table{min-width:980px}
 .activity-table th,.activity-table td{padding-inline:15px}
 .activity-time{color:#5f7569!important;font-variant-numeric:tabular-nums;white-space:nowrap}
-.activity-action{display:inline-flex;align-items:center;min-height:25px;padding:4px 8px;border-radius:6px;background:#edf4f0;color:#356c5b;font-size:10px;font-weight:600;white-space:nowrap}
+.activity-action{display:inline-flex;align-items:center;gap:6px;min-height:25px;padding:4px 8px;border-radius:6px;background:#edf4f0;color:#356c5b;font-size:10px;font-weight:600;white-space:nowrap}
 .activity-guidance { display: block; margin-top: 4px; max-width: 260px; color: #8d691b; font-size: 9px; line-height: 1.4; white-space: normal; }
 .activity-action.recording{background:#f4f0e7;color:#8d6b25}
 .activity-action.exam{background:#eaf2f8;color:#416781}

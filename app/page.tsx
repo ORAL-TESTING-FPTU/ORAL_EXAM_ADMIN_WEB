@@ -192,12 +192,11 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
       <div className="progress-table-card"><div className="progress-table-wrap"><table className="session-table activity-table"><thead><tr><th>Thời điểm</th><th>Sinh viên</th><th>MSSV</th><th>Hoạt động</th><th>Vị trí</th><th>Nguồn</th></tr></thead><tbody>
         {logs.map((log) => {
           const isViolation = violationLogActions.has(log.action);
-          const isLockEvent = log.action === 'EXAM_LOCKED_BY_PROCTOR' || log.action === 'EXAM_UNLOCKED_BY_PROCTOR';
-          return <tr key={log.id} className={isViolation ? 'live-log-violation-row' : isLockEvent ? 'live-log-lock-row' : undefined}>
+          return <tr key={log.id} className={isViolation ? 'live-log-violation-row' : log.action === 'EXAM_LOCKED_BY_PROCTOR' ? 'live-log-lock-row' : undefined}>
           <td className="activity-time">{dateLabel(log.createdAt)}</td>
           <td className="session-table-name">{log.studentName || 'Tài khoản đã xóa'}</td>
           <td>{log.studentId || '—'}</td>
-          <td><span className={`activity-action ${isViolation ? 'is-violation' : securityWarningActions.has(log.action) || log.action === 'EXAM_LOCKED_BY_PROCTOR' ? 'security-warning' : log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{isViolation ? <LuTriangleAlert aria-hidden="true" /> : null}{activityActionLabels[log.action] ?? log.action}</span>{log.detail ? <small className="activity-detail" title={log.detail}>{activityDetailLabel(log.detail)}</small> : null}</td>
+          <td><span className={`activity-action ${isViolation ? 'is-violation' : log.action === 'EXAM_LOCKED_BY_PROCTOR' ? 'is-lock' : log.action === 'EXAM_UNLOCKED_BY_PROCTOR' ? 'is-unlock' : log.action.startsWith('RECORDING') ? 'recording' : log.action.includes('EXAM') ? 'exam' : ''}`}>{isViolation ? <LuTriangleAlert aria-hidden="true" /> : log.action === 'EXAM_LOCKED_BY_PROCTOR' ? <LuLock aria-hidden="true" /> : log.action === 'EXAM_UNLOCKED_BY_PROCTOR' ? <LuLockOpen aria-hidden="true" /> : null}{activityActionLabels[log.action] ?? log.action}</span>{log.detail ? <small className="activity-detail" title={log.detail}>{activityDetailLabel(log.detail)}</small> : null}</td>
           <td className="activity-position">{log.partIndex ? `Phần ${log.partIndex}` : ''}{log.sectionIndex ? ` · Mục ${log.sectionIndex}` : ''}{log.questionIndex ? ` · Câu ${log.questionIndex}` : ''}{!log.partIndex && !log.sectionIndex && !log.questionIndex ? '—' : ''}</td>
           <td><span className={`activity-source ${log.source.toLowerCase()}`}>{log.source === 'CLIENT' ? 'Máy thi' : 'Máy chủ'}</span></td>
         </tr>;
