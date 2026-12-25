@@ -186,6 +186,7 @@ export default function AdminDashboard() {
   const [selectedId, setSelectedId] = useState('');
   const [sessionDetailOpen, setSessionDetailOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<'config' | 'students' | 'proctors' | 'progress' | 'recordings'>('config');
+  const [answerCandidate, setAnswerCandidate] = useState<{ sessionId: string; candidateId: string; name: string } | null>(null);
   const [candidateProgress, setCandidateProgress] = useState<{ sessionId: string; candidates: CandidateProgress[]; refreshedAt: string } | null>(null);
   const [progressError, setProgressError] = useState('');
   const [progressConnection, setProgressConnection] = useState<'connecting' | 'live' | 'reconnecting' | 'disconnected'>('connecting');
@@ -899,7 +900,7 @@ export default function AdminDashboard() {
                       <div className="form-end"><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Thêm thí sinh</button></div>
                     </form>
                   ) : null}
-                   {selected.candidates.length ? <><label className="attendance-search"><LuSearch aria-hidden="true" /><span className="sr-only">Tìm thí sinh</span><input type="search" value={candidateSearch} onChange={(event) => { setCandidateSearch(event.target.value); setCandidatePage(1); }} placeholder="Tìm theo tên hoặc MSSV" /></label>{visibleCandidates.length ? <div className="candidate-table-wrap"><table className="candidate-table"><thead><tr><th>STT</th><th>Sinh viên</th><th>Điểm danh</th>{canEditRoster ? <th className="candidate-table-actions-heading">Thao tác</th> : null}</tr></thead><tbody>{visibleCandidates.map((candidate, index) => {
+                   {selected.candidates.length ? <><label className="attendance-search"><LuSearch aria-hidden="true" /><span className="sr-only">Tìm thí sinh</span><input type="search" value={candidateSearch} onChange={(event) => { setCandidateSearch(event.target.value); setCandidatePage(1); }} placeholder="Tìm theo tên hoặc MSSV" /></label>{visibleCandidates.length ? <div className="candidate-table-wrap"><table className="candidate-table"><thead><tr><th>STT</th><th>Sinh viên</th><th>Điểm danh</th>{canOperateExams(user.role) ? <th>Bài làm</th> : null}{canEditRoster ? <th className="candidate-table-actions-heading">Thao tác</th> : null}</tr></thead><tbody>{visibleCandidates.map((candidate, index) => {
                     const linkedStudent = candidate.studentId ? studentById.get(candidate.studentId) : undefined;
                     return <tr key={candidate.id}>
                       <td className="candidate-table-index">{String((currentCandidatePage - 1) * candidatePageSize + index + 1).padStart(2, '0')}</td>
@@ -914,6 +915,7 @@ export default function AdminDashboard() {
                           <button type="button" disabled={busy || candidate.attendanceStatus === 'ABSENT'} onClick={() => void updateAttendance(candidate.id, 'ABSENT')}>Vắng</button>
                         </div> : null}
                       </td>
+                      {canOperateExams(user.role) ? <td><button className="button secondary compact" type="button" onClick={() => setAnswerCandidate({ sessionId: selected.id, candidateId: candidate.id, name: candidate.fullName })}><LuClipboardList aria-hidden="true" />Xem đáp án</button></td> : null}
                       {canEditRoster ? <td className="candidate-table-actions"><button className="candidate-remove" type="button" disabled={busy} aria-label={`Xóa ${candidate.fullName} khỏi ca thi`} title="Xóa khỏi ca thi" onClick={() => void removeCandidate(candidate.id)}><LuTrash2 aria-hidden="true" /></button></td> : null}
                     </tr>;
                    })}</tbody></table></div> : <div className="participant-empty candidate-filter-empty"><span>Không tìm thấy thí sinh phù hợp</span><small>Thử tìm bằng tên hoặc mã sinh viên khác.</small></div>}<div className="session-table-pagination candidate-table-pagination">
@@ -1161,6 +1163,7 @@ export default function AdminDashboard() {
           </section>
         </div> : null}
       </section>
+      {answerCandidate && canOperateExams(user.role) ? <SubmissionLibrary sessions={[]} candidateView={answerCandidate} onClose={() => setAnswerCandidate(null)} /> : null}
     </main>
   );
 }
