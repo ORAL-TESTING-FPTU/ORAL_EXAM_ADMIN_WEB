@@ -172,12 +172,12 @@ function SessionLiveLog({ sessionId, sessionStatus }: { sessionId: string; sessi
 
   const connectionLabel = connection === 'live' ? 'Trực tiếp' : connection === 'reconnecting' ? 'Đang kết nối lại...' : connection === 'disconnected' ? 'Mất kết nối' : connection === 'static' ? 'Ca đã đóng · dữ liệu lưu' : 'Đang kết nối...';
 
-  return <section className="progress-monitor" aria-label="Nhật ký trực tiếp ca thi">
+  return <section className="progress-monitor live-log-monitor" aria-label="Nhật ký trực tiếp ca thi">
     <div className="progress-monitor-head">
       <div><h3>Nhật ký trực tiếp</h3><p>{sessionStatus === 'IN_PROGRESS' ? 'Sự kiện từ máy sinh viên cập nhật ngay khi phát sinh, mới nhất trước.' : 'Toàn bộ sự kiện đã ghi của ca thi, mới nhất trước.'}</p></div>
       <div className="progress-monitor-tools">
         <span className={`progress-connection ${connection}`}><i aria-hidden="true" />{connectionLabel}</span>
-        <DropdownSelect className="dropdown-select-compact" ariaLabel="Lọc theo hoạt động" value={action} onChange={(value) => { setAction(value); setPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
+        <DropdownSelect className="live-log-action-filter" ariaLabel="Lọc theo hoạt động" value={action} onChange={(value) => { setAction(value); setPage(1); }} options={[{ value: '', label: 'Tất cả hoạt động' }, ...Object.entries(activityActionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả hoạt động" />
         <button className="button secondary" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button>
       </div>
     </div>
