@@ -836,6 +836,7 @@
 .progress-connection i { width: 7px; height: 7px; border-radius: 50%; background: #d9a33b; }
 .progress-connection.live i { background: #31846f; }
 .progress-connection.reconnecting i,.progress-connection.disconnected i { background: #c65c50; }
+.progress-connection.static i { background: #8a9a90; }
 .progress-summary { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; margin-bottom: 16px; }
 .progress-summary-item { display: flex; min-height: 58px; align-items: center; gap: 9px; padding: 11px 13px; border: 1px solid #e8eeea; border-radius: 9px; background: #fafcfb; color: #687970; font-size: 11px; }
 .progress-summary-item strong { margin-left: auto; color: #2b4138; font: 700 17px Manrope,sans-serif; font-variant-numeric: tabular-nums; }
