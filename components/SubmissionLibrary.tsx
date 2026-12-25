@@ -1,13 +1,21 @@
 ﻿'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { LuClipboardList, LuRefreshCw, LuSearch } from 'react-icons/lu';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { LuClipboardList, LuDownload, LuHeadphones, LuRefreshCw, LuSearch, LuX } from 'react-icons/lu';
 import DropdownSelect from '@/components/DropdownSelect';
 import DataTable from '@/components/DataTable';
-import SubmissionDrawer, { submissionLabels } from '@/components/SubmissionDrawer';
+import { plainText } from '@/utils/plainText';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 const PAGE_SIZES = [10, 20, 50];
+const submissionLabels: Record<string, string> = {
+  OPEN: 'Đang làm', FINALIZING: 'Đang hoàn tất', RECEIPTED: 'Đã nộp', LOCKED: 'Đã khóa',
+};
+const recordingLabels: Record<string, string> = {
+  DECLARED: 'Chờ tải lên', UPLOADED: 'Đã tải lên · chờ xác minh', VERIFIED: 'Đã xác minh',
+  HASH_MISMATCH: 'Sai mã kiểm tra', VERIFICATION_FAILED: 'Xác minh thất bại', MISSING: 'Thiếu bản ghi', EXPIRED: 'Hết hạn',
+};
 type SessionOption = { id: string; code: string; name: string };
 type SubmissionRow = {
   id: string;
@@ -29,6 +37,35 @@ type SubmissionRow = {
   writtenCount: number;
   audioCount: number;
 };
+type Recording = {
+  id: string;
+  questionId: string;
+  status: string;
+  contentType: string;
+  byteSize: number;
+  durationMs: number | null;
+  recordedAt: string;
+  uploadedAt: string | null;
+  selected: boolean;
+};
+type Question = {
+  sourceId: string;
+  itemNo: number;
+  type: string;
+  skillTag: string;
+  responseMode: string;
+  promptText: string | null;
+  answer: { written: { text: string; updatedAt: string } | null; recordings: Recording[] };
+};
+type SubmissionDetail = {
+  submission: {
+    id: string; status: string; receiptId: string | null; startedAt: string; submittedAt: string;
+    candidate: { id: string; candidateRef: string; fullName: string; studentUsername: string | null };
+    session: { id: string; code: string; name: string; subject: string; examCode: string | null; status: string };
+  };
+  exam: { parts: Array<{ title: string; sections: Array<{ title: string; instructions: string; items: Question[] }> }> };
+  answerSummary: { answeredCount: number; questionCount: number };
+};
 
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API}${path}`, { credentials: 'include', cache: 'no-store', ...init });
@@ -44,7 +81,22 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export default function SubmissionLibrary({ sessions }: { sessions: SessionOption[] }) {
+function formatDate(value: string) {
+  return new Date(value).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' });
+}
+
+function formatDuration(milliseconds: number | null) {
+  const seconds = Math.max(0, Math.round((milliseconds ?? 0) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export default function SubmissionLibrary({ sessions, candidateView, onClose }: { sessions: SessionOption[]; candidateView?: { sessionId: string; candidateId: string; name: string }; onClose?: () => void }) {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [submissionStatus, setSubmissionStatus] = useState('');
@@ -57,37 +109,141 @@ export default function SubmissionLibrary({ sessions }: { sessions: SessionOptio
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [candidateLoading, setCandidateLoading] = useState(Boolean(candidateView));
+  const [candidateError, setCandidateError] = useState('');
+  const [detailRefresh, setDetailRefresh] = useState(0);
+  const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
+  const closeDetail = () => { setSelectedId(''); onClose?.(); };
+  const [detail, setDetail] = useState<SubmissionDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [audioUrls, setAudioUrls] = useState<Record<string, string>>({});
+  const audioUrlsRef = useRef<Record<string, string>>({});
 
+  useEffect(() => () => Object.values(audioUrlsRef.current).forEach((url) => URL.revokeObjectURL(url)), []);
   useEffect(() => {
     const timeout = window.setTimeout(() => setSearch(searchInput.trim()), 250);
     return () => window.clearTimeout(timeout);
   }, [searchInput]);
 
   useEffect(() => {
+    if (candidateView) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ limit: String(pageSize), offset: String((page - 1) * pageSize) });
+    const params = new URLSearchParams({ limit: '100', offset: '0' });
     if (search) params.set('search', search);
     if (submissionStatus) params.set('status', submissionStatus);
     if (sessionId) params.set('sessionId', sessionId);
     setLoading(true);
     setError('');
-    void apiRequest<{ submissions: SubmissionRow[]; total: number }>(`/api/v1/submissions?${params}`, { signal: controller.signal })
-      .then((result) => { setRows(result.submissions); setTotal(result.total); })
+    async function loadSubmitted() {
+      const all: SubmissionRow[] = [];
+      let offset = 0;
+      while (true) {
+        params.set('offset', String(offset));
+        const result = await apiRequest<{ submissions: SubmissionRow[]; total: number }>(`/api/v1/submissions?${params}`, { signal: controller.signal });
+        all.push(...result.submissions);
+        offset += result.submissions.length;
+        if (!result.submissions.length || offset >= result.total) break;
+      }
+      return all.filter((row) => row.submissionStatus === 'FINALIZING' || Boolean(row.receiptId));
+    }
+    void loadSubmitted()
+      .then((result) => { setRows(result.slice((page - 1) * pageSize, page * pageSize)); setTotal(result.length); })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Không tải được danh sách bài làm.'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [search, submissionStatus, sessionId, pageSize, page, refreshKey]);
+  }, [search, submissionStatus, sessionId, pageSize, page, refreshKey, candidateView]);
 
   useEffect(() => { setPage(1); }, [search, submissionStatus, sessionId, pageSize]);
+
+  useEffect(() => {
+    if (!candidateView || selectedId) return;
+    const controller = new AbortController();
+    const { sessionId: viewSessionId, candidateId } = candidateView;
+    async function findSubmission() {
+      setCandidateLoading(true);
+      setCandidateError('');
+      try {
+        let offset = 0;
+        while (true) {
+          const params = new URLSearchParams({ sessionId: viewSessionId, limit: '100', offset: String(offset) });
+          const result = await apiRequest<{ submissions: SubmissionRow[]; total: number }>(`/api/v1/submissions?${params}`, { signal: controller.signal });
+          const match = result.submissions.find((row) => row.candidateId === candidateId);
+          if (match) { setSelectedId(match.id); return; }
+          offset += result.submissions.length;
+          if (!result.submissions.length || offset >= result.total) break;
+        }
+        setCandidateError('Sinh viên chưa bắt đầu bài thi hoặc chưa có bài làm trên server.');
+      } catch (reason) {
+        if (!controller.signal.aborted) setCandidateError(reason instanceof Error ? reason.message : 'Không tải được bài làm.');
+      } finally { if (!controller.signal.aborted) setCandidateLoading(false); }
+    }
+    void findSubmission();
+    return () => controller.abort();
+  }, [candidateView, selectedId, detailRefresh]);
+
+  useEffect(() => {
+    if (!candidateView) return;
+    const timer = window.setInterval(() => setDetailRefresh((value) => value + 1), 10000);
+    return () => window.clearInterval(timer);
+  }, [candidateView]);
+
+  useEffect(() => {
+    if (!selectedId) { setDetail(null); setDetailError(''); return; }
+    const controller = new AbortController();
+    if (!detailRefresh) setDetailLoading(true);
+    setDetailError('');
+    void apiRequest<SubmissionDetail>(`/api/v1/submissions/${encodeURIComponent(selectedId)}`, { signal: controller.signal })
+      .then((result) => {
+        setDetail(result);
+        setRefreshedAt(new Date());
+      })
+      .catch((reason: unknown) => { if (!controller.signal.aborted) setDetailError(reason instanceof Error ? reason.message : 'Không tải được bài làm.'); })
+      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
+    return () => controller.abort();
+  }, [selectedId, detailRefresh]);
+
+  useEffect(() => {
+    if (!selectedId && !candidateView) return;
+    function onKeyDown(event: KeyboardEvent) {
+       if (event.key === 'Escape') { setSelectedId(''); onClose?.(); }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedId, candidateView, onClose]);
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const sessionOptions = useMemo(() => [
     { value: '', label: 'Tất cả ca thi' },
     ...sessions.map((session) => ({ value: session.id, label: `${session.code} · ${session.name}`, searchText: `${session.code} ${session.name}` })),
   ], [sessions]);
+  async function getAudioUrl(recording: Recording) {
+    const cached = audioUrlsRef.current[recording.id];
+    if (cached) return cached;
+    if (!detail) throw new Error('Không tìm thấy bài làm.');
+    const response = await fetch(`${API}/api/v1/exam-sessions/${encodeURIComponent(detail.submission.session.id)}/recordings/${encodeURIComponent(recording.id)}/content`, {
+      credentials: 'include', cache: 'no-store',
+    });
+    if (response.status === 401) { window.location.assign('/login'); throw new Error('Phiên đăng nhập đã hết hạn.'); }
+    if (!response.ok) throw new Error(`Không tải được audio (HTTP ${response.status}).`);
+    const url = URL.createObjectURL(await response.blob());
+    audioUrlsRef.current[recording.id] = url;
+    setAudioUrls((current) => ({ ...current, [recording.id]: url }));
+    return url;
+  }
+
+  async function downloadAudio(recording: Recording) {
+    try {
+      const url = await getAudioUrl(recording);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${detail?.submission.candidate.candidateRef}-${recording.id}.${recording.contentType === 'audio/ogg' ? 'ogg' : 'webm'}`;
+      document.body.append(anchor); anchor.click(); anchor.remove();
+    } catch (reason) { setDetailError(reason instanceof Error ? reason.message : 'Không tải được audio.'); }
+  }
 
   return <>
-    <section className="page-heading submission-page-heading">
+    {!candidateView ? <><section className="page-heading submission-page-heading">
       <div><p className="eyebrow">BÀI THI THÍ SINH</p><h1>Bài làm</h1><p className="muted">Xem bài đã nộp và câu trả lời của sinh viên theo từng ca thi.</p></div>
       <div className="activity-total"><strong>{total}</strong><span>bài làm</span></div>
     </section>
@@ -95,7 +251,7 @@ export default function SubmissionLibrary({ sessions }: { sessions: SessionOptio
     <section className="panel submission-library-panel" aria-label="Danh sách bài làm">
       <section className="activity-toolbar submission-toolbar" aria-label="Lọc bài làm">
         <label className="activity-search"><LuSearch aria-hidden="true" /><input value={searchInput} onChange={(event) => { setSearchInput(event.target.value); setPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc ca thi" aria-label="Tìm bài làm" /></label>
-        <DropdownSelect ariaLabel="Lọc trạng thái nộp" value={submissionStatus} onChange={(value) => { setSubmissionStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái nộp' }, ...Object.entries(submissionLabels).map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái nộp" />
+        <DropdownSelect ariaLabel="Lọc trạng thái nộp" value={submissionStatus} onChange={(value) => { setSubmissionStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái nộp' }, ...Object.entries(submissionLabels).filter(([value]) => value !== 'OPEN').map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái nộp" />
         <DropdownSelect ariaLabel="Lọc theo ca thi" value={sessionId} onChange={(value) => { setSessionId(value); setPage(1); }} options={sessionOptions} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
         <button className="button secondary activity-refresh" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button>
       </section>
@@ -113,6 +269,33 @@ export default function SubmissionLibrary({ sessions }: { sessions: SessionOptio
       </> : <div className="activity-empty"><LuClipboardList aria-hidden="true" /><strong>{error ? 'Không thể tải bài làm' : 'Chưa có bài làm phù hợp'}</strong><span>{error ? 'Kiểm tra backend rồi chọn Làm mới.' : 'Các bài làm phát sinh trong ca thi sẽ xuất hiện tại đây.'}</span></div>}
     </section>
 
-    {selectedId ? <SubmissionDrawer submissionId={selectedId} onClose={() => setSelectedId('')} /> : null}
+    </> : null}
+
+    {(selectedId || candidateView) && typeof document !== 'undefined' ? createPortal(<div className="submission-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDetail(); }}>
+      <section className="submission-drawer" role="dialog" aria-modal="true" aria-label="Chi tiết bài làm">
+        <header className="submission-drawer-head"><div><p className="eyebrow">CHI TIẾT BÀI LÀM</p><h2>{detail?.submission.candidate.fullName ?? candidateView?.name ?? (detailLoading ? 'Đang tải bài làm…' : 'Bài làm')}</h2>{detail ? <p>{detail.submission.candidate.studentUsername ?? detail.submission.candidate.candidateRef} · {detail.submission.session.code} · {detail.submission.session.name}</p> : null}</div><button className="icon-button" type="button" aria-label="Đóng chi tiết" onClick={closeDetail}><LuX aria-hidden="true" /></button></header>
+        {candidateView ? <div className="submission-live-tools"><span>{refreshedAt ? `Cập nhật ${formatDate(refreshedAt.toISOString())}` : 'Đáp án đã lưu trên server'} · Tự làm mới mỗi 10 giây</span><button className="button secondary compact" type="button" onClick={() => setDetailRefresh((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button></div> : null}
+        {candidateLoading ? <div className="activity-empty">Đang tìm bài làm…</div> : candidateError ? <div className="activity-empty">{candidateError}</div> : null}
+        {detailError ? <div className="activity-error submission-detail-error" role="alert">{detailError}</div> : null}
+         {detailLoading ? <div className="activity-empty">Đang tải câu trả lời…</div> : detail ? <>
+          <div className="submission-detail-summary">
+            <div><span>Nộp bài</span><strong className={`submission-state ${detail.submission.status.toLowerCase()}`}>{submissionLabels[detail.submission.status] ?? detail.submission.status}</strong></div>
+            <div><span>Câu có dữ liệu trên server</span><strong>{detail.answerSummary.answeredCount} / {detail.answerSummary.questionCount} câu</strong></div>
+            {detail.submission.receiptId ? <div className="submission-receipt"><span>Mã biên nhận</span><strong>{detail.submission.receiptId}</strong><small>{formatDate(detail.submission.submittedAt)}</small></div> : null}
+          </div>
+          <div className="submission-question-list">{detail.exam.parts.map((part, partIndex) => <section className="submission-part" key={`${part.title}-${partIndex}`}><header><span>PHẦN {String(partIndex + 1).padStart(2, '0')}</span><h3>{part.title}</h3></header>
+            {part.sections.map((section, sectionIndex) => <div className="submission-section" key={`${section.title}-${sectionIndex}`}><div className="submission-section-head"><strong>{section.title}</strong>{section.instructions ? <span>{plainText(section.instructions)}</span> : null}</div>
+              {section.items.map((question) => <article className="submission-question" key={question.sourceId}>
+                 <div className="submission-question-head"><span>Câu {question.itemNo}</span><span>{question.responseMode === 'SPEAK_ALOUD' ? 'Nói' : 'Viết'}</span></div>
+                {question.promptText ? <p className="submission-prompt">{plainText(question.promptText)}</p> : null}
+                {question.answer.written ? <div className="submission-written-answer"><small>CÂU TRẢ LỜI VIẾT · {formatDate(question.answer.written.updatedAt)}</small><pre>{question.answer.written.text || 'Sinh viên để trống câu trả lời.'}</pre></div> : null}
+                {question.answer.recordings.length ? <div className="submission-audio-answers"><small>BẢN GHI ÂM</small>{question.answer.recordings.map((recording) => <div className="submission-audio-row" key={recording.id}><span className={`recording-status ${recording.status.toLowerCase()}`}>{recordingLabels[recording.status] ?? recording.status}{recording.selected ? ' · Bản được chọn' : ''}</span><span>{formatDate(recording.recordedAt)} · {formatDuration(recording.durationMs)} · {formatSize(recording.byteSize)}</span><button className="button secondary" type="button" disabled={recording.status !== 'VERIFIED'} onClick={() => void getAudioUrl(recording).catch((reason: unknown) => setDetailError(reason instanceof Error ? reason.message : 'Không tải được audio.'))}><LuHeadphones aria-hidden="true" />Nghe</button><button className="button secondary icon-button" type="button" aria-label="Tải audio" disabled={recording.status !== 'VERIFIED'} onClick={() => void downloadAudio(recording)}><LuDownload aria-hidden="true" /></button>{audioUrls[recording.id] ? <audio controls preload="metadata" src={audioUrls[recording.id]}>Trình duyệt không hỗ trợ audio.</audio> : null}</div>)}</div> : null}
+                {!question.answer.written && !question.answer.recordings.length ? <div className="submission-no-answer">Chưa có câu trả lời được lưu cho câu này.</div> : null}
+              </article>)}
+            </div>)}
+          </section>)}</div>
+        </> : null}
+      </section>
+    </div>, document.body) : null}
   </>;
 }

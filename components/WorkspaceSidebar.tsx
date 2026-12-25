@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { LuChevronDown, LuLogOut } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 
-export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'proctors' | 'students' | 'activity' | 'submissions' | 'recording-ops' | 'system-admin';
+export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'proctors' | 'students' | 'activity' | 'system-logs' | 'submissions' | 'recording-ops' | 'system-admin';
 
 export type WorkspaceSidebarItem = {
   id: WorkspaceTab;
