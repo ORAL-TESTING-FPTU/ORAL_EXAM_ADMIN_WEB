@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LuCalendarRange, LuPlus } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
-import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, defaultTermDates, SEASON_LABELS, waveState, WAVE_KIND_LABELS, WAVE_KIND_OPTIONS, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
+import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, defaultTermDates, SEASON_LABELS, termState, waveState, WAVE_KIND_LABELS, WAVE_KIND_OPTIONS, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
 const localInput = (iso: string) => {
@@ -130,7 +130,7 @@ export default function ExamTermsManager({ terms, busy, onChanged }: ExamTermsMa
             <div className="term-tabs" role="tablist" aria-label="Chọn kỳ học">
               {terms.map((term) => (
                 <button key={term.id} type="button" role="tab" aria-selected={term.id === activeTerm.id} className={term.id === activeTerm.id ? 'active' : ''} title={`${windowLabel(term.startsAt, term.endsAt)} · ${term.sessionCount.toLocaleString('vi-VN')} ca thi`} onClick={() => { setActiveTermId(term.id); setEditTermId(''); setEditWaveId(''); setAddWaveTermId(''); setConfirm(null); }}>
-                  <strong>{term.code}</strong>{term.name}
+                  <strong>{term.code}</strong>{term.name}<span className={`wave-state-pill ${termState(term)}`}>{WAVE_STATE_LABELS[termState(term)]}</span>
                 </button>
               ))}
             </div>

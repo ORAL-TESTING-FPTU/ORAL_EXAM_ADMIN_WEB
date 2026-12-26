@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { LuCalendarRange, LuPlus } from 'react-icons/lu';
-import { type ExamTerm, currentTerm, nextTerm, waveState, WAVE_STATE_LABELS, WAVE_KIND_LABELS, windowLabel } from './exam-calendar';
+import { type ExamTerm, currentTerm, nextTerm, termState, waveState, WAVE_STATE_LABELS, WAVE_KIND_LABELS, windowLabel } from './exam-calendar';
 
 type BoardSession = { termId?: string | null; waveId?: string | null };
 
@@ -59,7 +59,7 @@ export default function ExamWaveBoard({ terms, sessions, onCreate, onManage }: E
             onClick={() => setPickedTermId(item.id)}
           >
             <strong>{item.code}</strong>
-            <small>{item.waves.length} đợt · {item.sessionCount} ca</small>
+            <small>{WAVE_STATE_LABELS[termState(item)]} · {item.waves.length} đợt · {item.sessionCount} ca</small>
           </button>
         ))}
       </div>

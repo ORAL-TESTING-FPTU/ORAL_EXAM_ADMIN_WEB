@@ -28,6 +28,7 @@ export function waveState(wave: { startsAt: string; endsAt: string }, now = Date
   if (now > new Date(wave.endsAt).getTime()) return 'closed';
   return 'open';
 }
+export const termState = waveState;
 export const WAVE_STATE_LABELS: Record<WaveState, string> = { open: 'Đang mở', upcoming: 'Sắp diễn ra', closed: 'Đã đóng' };
 
 export function currentTerm(terms: ExamTerm[], now = Date.now()): ExamTerm | null {

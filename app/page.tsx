@@ -58,11 +58,11 @@ import OverviewBoard from '@/components/OverviewBoard';
 import SessionsEmptyState from '@/components/SessionsEmptyState';
 import BatchSessionCreate from '@/components/BatchSessionCreate';
 import ExamTermsManager from '@/components/ExamTermsManager';
-import { type ExamTerm, currentTerm, waveState, WAVE_STATE_LABELS, windowLabel } from '@/components/exam-calendar';
+import { type ExamTerm, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from '@/components/exam-calendar';
+import { canOperateExams, hasPermission } from '@/utils/permissions';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type User = { id: string; email: string; fullName: string; role: 'ADMIN' | 'COUNCIL' | 'PROCTOR'; isActive?: boolean; createdAt?: string };
-const canOperateExams = (role: User['role'] | undefined) => role === 'ADMIN' || role === 'COUNCIL';
 const roleLabel = (role: User['role']) => role === 'ADMIN' ? 'Quản trị viên' : role === 'COUNCIL' ? 'Hội đồng' : 'Giám thị';
 
 type Candidate = {
@@ -461,7 +461,7 @@ export default function AdminDashboard() {
         request<{ sessions: Session[] }>('/api/v1/exam-sessions'),
         canOperate ? request<{ users: Proctor[] }>('/api/v1/users') : Promise.resolve({ users: [] }),
         canOperate ? request<{ students: Student[] }>('/api/v1/students') : Promise.resolve({ students: [] }),
-        current.role === 'ADMIN' ? request<{ accounts: User[] }>('/api/v1/admin/accounts') : Promise.resolve({ accounts: [] }),
+        hasPermission(current.role, 'manageAccounts') ? request<{ accounts: User[] }>('/api/v1/admin/accounts') : Promise.resolve({ accounts: [] }),
         canOperate ? request<{ terms: ExamTerm[] }>('/api/v1/exam-terms') : Promise.resolve({ terms: [] }),
       ]);
       if (sessionResult.status === 'fulfilled') setSessions(sessionResult.value.sessions);
@@ -480,7 +480,7 @@ export default function AdminDashboard() {
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    if (!user || user.role === 'ADMIN' || activeTab !== 'students') return;
+    if (!user || hasPermission(user.role, 'manageAccounts') || activeTab !== 'students') return;
     setActiveTab(canOperateExams(user.role) ? 'sessions' : 'overview');
     setSessionDetailOpen(false);
   }, [activeTab, user]);
@@ -495,7 +495,7 @@ export default function AdminDashboard() {
   }, [activitySearch, activityAction, activitySessionId]);
 
   const loadActivity = useCallback(async () => {
-    if (!canOperateExams(user?.role)) return;
+    if (!hasPermission(user?.role, 'viewStudentActivity')) return;
     const requestId = ++activityRequestRef.current;
     setActivityLoading(true);
     setActivityError('');
@@ -516,7 +516,7 @@ export default function AdminDashboard() {
   }, [user?.role, activityQuery]);
 
   const loadMoreActivity = useCallback(async () => {
-    if (!canOperateExams(user?.role) || !activityNextCursor) return;
+    if (!hasPermission(user?.role, 'viewStudentActivity') || !activityNextCursor) return;
     const requestId = activityRequestRef.current;
     setActivityLoadingMore(true);
     setActivityError('');
@@ -539,7 +539,7 @@ export default function AdminDashboard() {
   }, [user?.role, activityNextCursor, activityQuery]);
 
   const refreshActivityLive = useCallback(async () => {
-    if (!canOperateExams(user?.role)) return;
+    if (!hasPermission(user?.role, 'viewStudentActivity')) return;
     const requestId = activityRequestRef.current;
     try {
       const result = await request<{ logs: StudentActivityEntry[]; nextCursor: string | null; total: number | null }>(`/api/v1/student-activity?${activityQuery()}`);
@@ -566,13 +566,13 @@ export default function AdminDashboard() {
   }, [refreshActivityLive]);
 
   useEffect(() => {
-    if (activeTab !== 'activity' || !canOperateExams(user?.role)) return;
+    if (activeTab !== 'activity' || !hasPermission(user?.role, 'viewStudentActivity')) return;
     const timeout = window.setTimeout(() => void loadActivity(), activitySearch ? 250 : 0);
     return () => window.clearTimeout(timeout);
   }, [activeTab, user?.role, loadActivity, activitySearch]);
 
   useEffect(() => {
-    if (activeTab !== 'activity' || !canOperateExams(user?.role)) return;
+    if (activeTab !== 'activity' || !hasPermission(user?.role, 'viewStudentActivity')) return;
     setActivityStream('connecting');
     const stream = new EventSource(`${API}/api/v1/student-activity/stream`, { withCredentials: true });
     let debounce = 0;
@@ -625,7 +625,7 @@ export default function AdminDashboard() {
   useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setCandidatePage(1); setCandidateSearch(''); setMonitorSearch(''); setMonitorFilter('all'); setProgressPage(1); setMonitorSubmissionId(''); setCandidateRecordings(null); }, [selected?.id]);
   useEffect(() => { setProgressPage(1); }, [monitorSearch, monitorFilter]);
   useEffect(() => {
-    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status !== 'IN_PROGRESS' || !(detailTab === 'progress' || (user?.role === 'PROCTOR' && detailTab === 'students'))) return;
+    if (!hasPermission(user?.role, 'monitorProgress') || activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status !== 'IN_PROGRESS' || !(detailTab === 'progress' || (user?.role === 'PROCTOR' && detailTab === 'students'))) return;
     setProgressConnection('connecting');
     setProgressError('');
     const stream = new EventSource(`${API}/api/v1/exam-sessions/${selected.id}/progress/stream`, { withCredentials: true });
@@ -661,7 +661,7 @@ export default function AdminDashboard() {
     };
   }, [activeTab, sessionDetailOpen, selected?.id, selected?.status, detailTab, progressRefreshKey, user?.role, load]);
   useEffect(() => {
-    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status === 'IN_PROGRESS' || !(detailTab === 'progress' || (user?.role === 'PROCTOR' && detailTab === 'students'))) return;
+    if (!hasPermission(user?.role, 'monitorProgress') || activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status === 'IN_PROGRESS' || !(detailTab === 'progress' || (user?.role === 'PROCTOR' && detailTab === 'students'))) return;
     const controller = new AbortController();
     setProgressConnection('connecting');
     setProgressError('');
@@ -684,7 +684,7 @@ export default function AdminDashboard() {
     return () => controller.abort();
   }, [activeTab, sessionDetailOpen, selected?.id, selected?.status, detailTab, progressRefreshKey, user?.role]);
   useEffect(() => {
-    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || detailTab !== 'progress' || !canOperateExams(user?.role)) return;
+    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || detailTab !== 'progress' || !hasPermission(user?.role, 'operateRecordings')) return;
     const controller = new AbortController();
     setRecordingsError('');
     void fetch(`${API}/api/v1/exam-sessions/${selected.id}/recordings`, { credentials: 'include', cache: 'no-store', signal: controller.signal })
@@ -734,7 +734,7 @@ export default function AdminDashboard() {
   const lastVisibleCandidate = Math.min(currentCandidatePage * candidatePageSize, detailCandidateCount);
   const studentById = new Map(students.map((student) => [student.id, student]));
   const currentProgressCandidates = candidateProgress && candidateProgress.sessionId === selected?.id ? candidateProgress.candidates : [];
-  const canViewSubmissions = canOperateExams(user?.role) || user?.role === 'PROCTOR';
+  const canViewSubmissions = hasPermission(user?.role, 'viewSubmissions');
   const isProctor = user?.role === 'PROCTOR';
   const studentsTabActive = detailTab === 'students' || (isProctor && detailTab === 'progress');
   const monitorAudioByCandidate = candidateRecordings && candidateRecordings.sessionId === selected?.id ? candidateRecordings.byCandidate : {};
@@ -779,7 +779,8 @@ export default function AdminDashboard() {
   const availableStudents = students.filter((student) => student.isActive && student.username && !assignedStudents.has(student.id));
   const availableProctors = proctors.filter((proctor) => !selected?.proctors.some((assigned) => assigned.id === proctor.id));
   const canEditRoster = canOperateExams(user?.role) && (selected?.status === 'DRAFT' || selected?.status === 'SCHEDULED');
-  const canEditAttendance = Boolean(selected && !['COMPLETED', 'CANCELLED'].includes(selected.status));
+  const canEditAttendance = hasPermission(user?.role, 'markAttendance')
+    && Boolean(selected && !['COMPLETED', 'CANCELLED'].includes(selected.status));
   const attendanceSummary = selected?.candidates.reduce((counts, candidate) => {
     const key = candidate.attendanceStatus === 'PRESENT' ? 'present' : candidate.attendanceStatus === 'ABSENT' ? 'absent' : 'pending';
     counts[key] += 1;
@@ -905,7 +906,7 @@ export default function AdminDashboard() {
     const wave = term?.waves.find((item) => item.id === draftWaveId);
     if (!term || !wave) return;
     const count = sessions.filter((item) => item.waveId === wave.id).length;
-    const pad = (value: number) => String(value).padStart(2, '0');
+    const pad = (value: number) => String(value).padStart(3, '0');
     setSessionDraft((draft) => ({
       ...draft,
       ...(codeTouched.current ? {} : { code: `${term.code}-${wave.code}-${pad(count + 1)}` }),
@@ -937,7 +938,7 @@ export default function AdminDashboard() {
   }
 
   function saveStudent(id: string | null, changes: StudentChanges) {
-    if (user?.role !== 'ADMIN') return Promise.resolve(false);
+    if (!hasPermission(user?.role, 'manageAccounts')) return Promise.resolve(false);
     return perform(
       () => request(id ? `/api/v1/students/${id}` : '/api/v1/students', {
         method: id ? 'PATCH' : 'POST',
@@ -948,7 +949,7 @@ export default function AdminDashboard() {
   }
 
   function setStudentActive(student: Student, isActive: boolean) {
-    if (user?.role !== 'ADMIN') return Promise.resolve(false);
+    if (!hasPermission(user?.role, 'manageAccounts')) return Promise.resolve(false);
     return perform(
       () => request(`/api/v1/students/${student.id}`, isActive
         ? { method: 'PATCH', body: JSON.stringify({ isActive }) }
@@ -1032,7 +1033,7 @@ export default function AdminDashboard() {
   }
 
   async function updateStatus(status: string) {
-    if (!selected) return;
+    if (!selected || !hasPermission(user?.role, 'manageSessions')) return;
     const path = status === 'SCHEDULED' || status === 'CANCELLED'
       ? `/api/v1/exam-sessions/${selected.id}`
       : `/api/v1/exam-sessions/${selected.id}/status`;
@@ -1040,7 +1041,7 @@ export default function AdminDashboard() {
   }
 
   async function updateAttendance(candidateId: string, attendanceStatus: 'PRESENT' | 'ABSENT') {
-    if (!selected) return;
+    if (!selected || !canEditAttendance) return;
     const label = attendanceStatus === 'PRESENT' ? 'Có mặt' : 'Vắng mặt';
     await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}/attendance`, {
       method: 'PATCH', body: JSON.stringify({ attendanceStatus }),
@@ -1048,12 +1049,13 @@ export default function AdminDashboard() {
   }
 
   function openReentryDialog(candidate: CandidateProgress) {
+    if (!hasPermission(user?.role, 'moderateExam') || selected?.status !== 'IN_PROGRESS') return;
     setReentryCandidate(candidate);
     setReentryReason('Mất kết nối hoặc sự cố bất ngờ');
   }
 
   async function approveReentry() {
-    if (!selected || !reentryCandidate || selected.status !== 'IN_PROGRESS' || !reentryCandidate.studentId) return;
+    if (!hasPermission(user?.role, 'moderateExam') || !selected || !reentryCandidate || selected.status !== 'IN_PROGRESS' || !reentryCandidate.studentId) return;
     const trimmedReason = reentryReason.trim();
     if (trimmedReason.length < 3) {
       setError('Lý do duyệt vào lại phải có ít nhất 3 ký tự.');
@@ -1074,11 +1076,12 @@ export default function AdminDashboard() {
   const closeLockDialog = useCallback(() => setLockDialog(null), []);
 
   function openLockDialog(candidate: CandidateProgress, mode: 'lock' | 'unlock') {
+    if (!hasPermission(user?.role, 'moderateExam') || selected?.status !== 'IN_PROGRESS') return;
     setLockDialog({ candidate, mode });
   }
 
   const submitCandidateLock = useCallback(async (trimmedReason: string) => {
-    if (!selected || !lockDialog) return;
+    if (!hasPermission(user?.role, 'moderateExam') || !selected || selected.status !== 'IN_PROGRESS' || !lockDialog) return;
     const { candidate, mode } = lockDialog;
     setNotice('');
     await request(
@@ -1088,7 +1091,7 @@ export default function AdminDashboard() {
     setNotice(mode === 'lock' ? `Đã khóa máy thi của ${candidate.fullName}.` : `Đã mở khóa máy thi của ${candidate.fullName}.`);
     setLockDialog(null);
     setProgressRefreshKey((value) => value + 1);
-  }, [selected, lockDialog]);
+  }, [selected, lockDialog, user?.role]);
   async function removeCandidate(candidateId: string) {
     if (!selected) return;
     await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}`, { method: 'DELETE' }), 'Đã xóa thí sinh khỏi ca thi.');
@@ -1138,7 +1141,7 @@ export default function AdminDashboard() {
         { id: 'activity', label: 'Nhật ký sinh viên', icon: LuHistory },
         { id: 'recording-ops', label: 'Vận hành audio', icon: LuActivity },
       ] },
-      ...(user.role === 'ADMIN' ? [{ label: 'QUẢN TRỊ HỆ THỐNG', items: [
+      ...(hasPermission(user.role, 'manageAccounts') ? [{ label: 'QUẢN TRỊ HỆ THỐNG', items: [
         { id: 'students' as const, label: 'Tài khoản sinh viên', icon: LuUsers },
         { id: 'proctors' as const, label: 'Tài khoản nhân sự', icon: LuUserRoundPlus },
         { id: 'system-admin' as const, label: 'Sức khỏe hệ thống', icon: LuActivity },
@@ -1308,12 +1311,12 @@ export default function AdminDashboard() {
                       const violationCount = candidate.violationCount ?? 0;
                       const submissionId = candidate.submissionId;
                       const lockedForReentry = candidate.submissionStatus === 'OPEN' && (candidate.connectionStatus === 'OFFLINE' || candidate.connectionStatus === 'UNKNOWN');
-                      const moderationAction = candidate.lock ? 'unlock' : selected.status === 'IN_PROGRESS' && candidate.studentId && lockedForReentry ? (candidate.reentryPending ? 'pending' : 'reenter') : selected.status === 'IN_PROGRESS' && candidate.studentId && candidate.examStatus === 'IN_PROGRESS' ? 'lock' : null;
+                      const moderationAction = !hasPermission(user.role, 'moderateExam') ? null : candidate.lock ? 'unlock' : selected.status === 'IN_PROGRESS' && candidate.studentId && lockedForReentry ? (candidate.reentryPending ? 'pending' : 'reenter') : selected.status === 'IN_PROGRESS' && candidate.studentId && candidate.examStatus === 'IN_PROGRESS' ? 'lock' : null;
                       const lockTooltip = candidate.lock ? `Lý do: ${candidate.lock.reason}${candidate.lock.lockedByName || candidate.lock.lockedBy ? ` · Khóa bởi: ${candidate.lock.lockedByName ?? candidate.lock.lockedBy}` : ''}${candidate.lock.lockedAt ? ` · ${dateLabel(candidate.lock.lockedAt)}` : ''}` : undefined;
                       return <tr key={candidate.id}>
                         <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                         <td>{submissionId ? <button className="cand-student cand-student-link" type="button" title="Xem bài làm" onClick={() => setMonitorSubmissionId(submissionId)}><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></button> : <div className="cand-student"><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></div>}</td>
-                        <td><span className={`cand-status ${attendance.toLowerCase()}`} title={candidate.attendanceUpdatedAt ? `Cập nhật ${dateLabel(candidate.attendanceUpdatedAt)}` : undefined}><i aria-hidden="true" />{attendance === 'PRESENT' ? 'Có mặt' : attendance === 'ABSENT' ? 'Vắng mặt' : 'Chưa điểm danh'}</span></td>
+                        <td><div className="cand-attendance-cell"><div className="cand-attendance-line"><span className={`cand-status ${attendance.toLowerCase()}`} title={candidate.attendanceUpdatedAt ? `Cập nhật ${dateLabel(candidate.attendanceUpdatedAt)}` : undefined}><i aria-hidden="true" />{attendance === 'PRESENT' ? 'Có mặt' : attendance === 'ABSENT' ? 'Vắng mặt' : 'Chưa điểm danh'}</span>{canEditAttendance ? <span className="cand-attendance-actions">{attendance !== 'PRESENT' ? <button className="present" type="button" disabled={busy} onClick={() => void updateAttendance(candidate.id, 'PRESENT')}><LuCheck aria-hidden="true" />Có mặt</button> : null}{attendance !== 'ABSENT' ? <button className="absent" type="button" disabled={busy} onClick={() => void updateAttendance(candidate.id, 'ABSENT')}><LuX aria-hidden="true" />Vắng</button> : null}</span> : null}</div>{candidate.attendanceUpdatedAt ? <small className="cand-updated">Cập nhật {dateLabel(candidate.attendanceUpdatedAt)}</small> : null}</div></td>
                         <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`} title={candidate.examStatus === 'LOCKED' ? lockTooltip : undefined}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock && candidate.examStatus !== 'LOCKED' ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}{violationCount > 0 ? <small className="progress-violation-count">Vi phạm: {violationCount}</small> : null}</div></td>
                         <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                         {selected.status === 'IN_PROGRESS' ? <td className="progress-reentry-cell"><div className="progress-action-stack">
@@ -1398,7 +1401,7 @@ export default function AdminDashboard() {
                      {currentProgressCandidates.length ? <><div className="progress-table-card"><div className="progress-table-wrap"><table className="progress-table"><colgroup><col className="progress-col-index" /><col className="progress-col-name" /><col className="progress-col-status" /><col className="progress-col-started" /><col className="progress-col-action" /></colgroup><thead><tr><th>STT</th><th>Họ và tên</th><th>Trạng thái bài thi</th><th>Bắt đầu</th><th>Thao tác</th></tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => {
                       const violationCount = candidate.violationCount ?? 0;
                       const submissionId = candidate.submissionId;
-                      const canModerate = ['ADMIN', 'COUNCIL', 'PROCTOR'].includes(user.role);
+                      const canModerate = hasPermission(user.role, 'moderateExam');
                       const lockedForReentry = candidate.submissionStatus === 'OPEN' && (candidate.connectionStatus === 'OFFLINE' || candidate.connectionStatus === 'UNKNOWN');
                       const moderationAction = !canModerate ? null : candidate.lock ? 'unlock' : selected.status === 'IN_PROGRESS' && candidate.studentId && lockedForReentry ? (candidate.reentryPending ? 'pending' : 'reenter') : selected.status === 'IN_PROGRESS' && candidate.studentId && candidate.examStatus === 'IN_PROGRESS' ? 'lock' : null;
                       const lockTooltip = candidate.lock ? `Lý do: ${candidate.lock.reason}${candidate.lock.lockedByName || candidate.lock.lockedBy ? ` · Khóa bởi: ${candidate.lock.lockedByName ?? candidate.lock.lockedBy}` : ''}${candidate.lock.lockedAt ? ` · ${dateLabel(candidate.lock.lockedAt)}` : ''}` : undefined;
@@ -1435,7 +1438,7 @@ export default function AdminDashboard() {
                   <button type="button" className={createMode === 'batch' ? 'active' : ''} aria-pressed={createMode === 'batch'} onClick={() => setCreateMode('batch')}><LuLayers aria-hidden="true" />Hàng loạt theo đợt</button>
                 </div></div>
               </section>
-              {createMode === 'batch' ? <BatchSessionCreate terms={terms} onCreated={(count, outside) => { setNotice(`Đã tạo ${count} ca thi hàng loạt.${outside ? ' Một số ca nằm ngoài khung đợt.' : ''}`); void load(); }} /> : (
+              {createMode === 'batch' ? <BatchSessionCreate terms={terms} sessions={sessions} onCreated={(count, outside) => { setNotice(`Đã tạo ${count} ca thi hàng loạt.${outside ? ' Một số ca nằm ngoài khung đợt.' : ''}`); void load(); }} /> : (
               <div className="create-session-layout">
                 <section className="panel create-panel session-create-panel">
                   <ol className="session-stepper" aria-label="Tiến độ tạo ca thi">
@@ -1463,8 +1466,9 @@ export default function AdminDashboard() {
                         <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={draftWaveId} onChange={(value) => applyDraftPlacement(draftTermId, value)} options={(draftTerm?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className={`wave-code-chip kind-${item.kind.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
                         {draftWave ? <span className={`wave-state-pill ${waveState(draftWave)}`}>{WAVE_STATE_LABELS[waveState(draftWave)]}</span> : null}
                       </div> : <p className="session-step-hint"><LuTriangleAlert aria-hidden="true" /><span>Chưa có kỳ học. Mở mục <strong>Kỳ thi & đợt thi</strong> để tạo kỳ SP / SU / FA trước khi xếp ca.</span></p>}
+                      {draftTerm ? <p className="session-step-hint">Kỳ {draftTerm.code}: <span className={`wave-state-pill ${termState(draftTerm)}`}>{WAVE_STATE_LABELS[termState(draftTerm)]}</span></p> : null}
                       <div className="session-create-fields session-create-fields-three">
-                        <label>Mã ca<span className="session-input"><LuHash aria-hidden="true" /><input name="code" required minLength={2} value={sessionDraft.code} onChange={(event) => { codeTouched.current = true; setSessionDraft((draft) => ({ ...draft, code: event.target.value })); }} placeholder="VD: FA26-FE-01" autoComplete="off" /></span></label>
+                        <label>Mã ca<span className="session-input"><LuHash aria-hidden="true" /><input name="code" required minLength={2} value={sessionDraft.code} onChange={(event) => { codeTouched.current = true; setSessionDraft((draft) => ({ ...draft, code: event.target.value })); }} placeholder="VD: FA26-FE-001" autoComplete="off" /></span></label>
                         <label>Tên kỳ thi<span className="session-input"><LuType aria-hidden="true" /><input name="name" required minLength={2} value={sessionDraft.name} onChange={(event) => { nameTouched.current = true; setSessionDraft((draft) => ({ ...draft, name: event.target.value })); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /></span></label>
                         <label>Môn thi<span className="session-input"><LuBookOpen aria-hidden="true" /><input name="subject" required placeholder="Tiếng Anh" autoComplete="off" /></span></label>
                       </div>
@@ -1539,7 +1543,7 @@ export default function AdminDashboard() {
             <ExamTermsManager terms={terms} busy={busy} onChanged={load} />
           ) : null}
 
-          {activeTab === 'students' && user.role === 'ADMIN' ? (
+          {activeTab === 'students' && hasPermission(user.role, 'manageAccounts') ? (
             <StudentDirectory students={students} busy={busy} onSave={saveStudent} onSetActive={setStudentActive} />
           ) : null}
 
@@ -1589,13 +1593,13 @@ export default function AdminDashboard() {
             </>
           ) : null}
 
-          {activeTab === 'system-logs' && user.role === 'ADMIN' ? <SystemAuditLog /> : null}
+          {activeTab === 'system-logs' && hasPermission(user.role, 'viewAuditLog') ? <SystemAuditLog /> : null}
 
-          {activeTab === 'recording-ops' && canOperateExams(user.role) ? <RecordingOperations /> : null}
+          {activeTab === 'recording-ops' && hasPermission(user.role, 'operateRecordings') ? <RecordingOperations /> : null}
 
-          {activeTab === 'system-admin' && user.role === 'ADMIN' ? <SystemAdminConsole /> : null}
+          {activeTab === 'system-admin' && hasPermission(user.role, 'viewSystemHealth') ? <SystemAdminConsole /> : null}
 
-          {activeTab === 'proctors' && user.role === 'ADMIN' ? (
+          {activeTab === 'proctors' && hasPermission(user.role, 'manageAccounts') ? (
             <>
               <section className="page-heading submission-page-heading"><div><p className="eyebrow">QUẢN TRỊ HỆ THỐNG</p><h1>Tài khoản nhân sự</h1><p className="muted">Quản lý tài khoản và phân quyền.</p></div><div className="heading-count"><strong>{staffAccounts.length}</strong><span>tài khoản</span></div></section>
               <section className="panel create-panel staff-create-panel">

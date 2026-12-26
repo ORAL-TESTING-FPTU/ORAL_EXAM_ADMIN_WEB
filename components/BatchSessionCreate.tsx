@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LuCalendarPlus, LuCircleCheck, LuLayers, LuPlus, LuTriangleAlert, LuX } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
-import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
+import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
+const pad3 = (value: number) => String(value).padStart(3, '0');
 const toDateInput = (iso: string) => {
   const date = new Date(iso);
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
@@ -15,10 +16,11 @@ const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('vi-VN', { da
 
 type BatchSessionCreateProps = {
   terms: ExamTerm[];
+  sessions: Array<{ waveId: string | null }>;
   onCreated: (count: number, outsideWindow: boolean) => void;
 };
 
-export default function BatchSessionCreate({ terms, onCreated }: BatchSessionCreateProps) {
+export default function BatchSessionCreate({ terms, sessions, onCreated }: BatchSessionCreateProps) {
   const initialTerm = currentTerm(terms) ?? terms[terms.length - 1] ?? null;
   const initialWave = initialTerm?.waves.find((wave) => waveState(wave) === 'open') ?? initialTerm?.waves[0] ?? null;
   const [termId, setTermId] = useState(initialTerm?.id ?? '');
@@ -31,7 +33,7 @@ export default function BatchSessionCreate({ terms, onCreated }: BatchSessionCre
   const [days, setDays] = useState<string[]>(initialWave ? [toDateInput(initialWave.startsAt)] : []);
   const [dayDraft, setDayDraft] = useState(initialWave ? toDateInput(initialWave.startsAt) : '');
   const [startTime, setStartTime] = useState('07:30');
-  const [durationMin, setDurationMin] = useState(90);
+  const [durationMin, setDurationMin] = useState(120);
   const [gapMin, setGapMin] = useState(30);
   const [perDay, setPerDay] = useState(4);
   const [graceSeconds, setGraceSeconds] = useState(0);
@@ -43,6 +45,7 @@ export default function BatchSessionCreate({ terms, onCreated }: BatchSessionCre
 
   const term = terms.find((item) => item.id === termId) ?? null;
   const wave: ExamWave | null = term?.waves.find((item) => item.id === waveId) ?? null;
+  const codeStart = sessions.filter((session) => session.waveId === wave?.id).length + 1;
 
   useEffect(() => {
     if (!terms.length || termId) return;
@@ -150,12 +153,13 @@ export default function BatchSessionCreate({ terms, onCreated }: BatchSessionCre
         </div>
       </div>
 
+      {term ? <div className="batch-term-state">Kỳ {term.code}<span className={`wave-state-pill ${termState(term)}`}>{WAVE_STATE_LABELS[termState(term)]}</span></div> : null}
       <div className="batch-grid">
         <label>Kỳ học<DropdownSelect portal ariaLabel="Chọn kỳ học" value={termId} onChange={pickTerm} options={terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))} placeholder="Chọn kỳ học" /></label>
         <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={setWaveId} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className={`wave-code-chip kind-${item.kind.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
         <label>Môn thi<input value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="VD: Tiếng Anh" autoComplete="off" /></label>
         <label>Mã đề<input value={examCode} onChange={(event) => setExamCode(event.target.value)} placeholder="VD: SPEAKING-A" autoComplete="off" /></label>
-        <label>Tiền tố mã ca<input value={codePrefix} onChange={(event) => { codeTouched.current = true; setCodePrefix(event.target.value); }} placeholder="FA26-FE" autoComplete="off" /><small>Mã ca sẽ là {codePrefix.trim() || 'TIEN-TO'}-01, -02…</small></label>
+        <label>Tiền tố mã ca<input value={codePrefix} onChange={(event) => { codeTouched.current = true; setCodePrefix(event.target.value); }} placeholder="FA26-FE" autoComplete="off" /><small>Mã ca sẽ là {codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart)}, -{pad3(codeStart + 1)}…</small></label>
         <label>Tiền tố tên ca<input value={namePrefix} onChange={(event) => { nameTouched.current = true; setNamePrefix(event.target.value); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /><small>Tên ca sẽ là «tiền tố · Ca 01»…</small></label>
       </div>
 
@@ -204,7 +208,7 @@ export default function BatchSessionCreate({ terms, onCreated }: BatchSessionCre
               {usable.map((slot, index) => (
                 <tr key={`${slot.startsAt}-${index}`}>
                   <td>{pad2(index + 1)}</td>
-                  <td><span className="session-preview-code">{codePrefix.trim() || 'TIEN-TO'}-{pad2(index + 1)}</span></td>
+                  <td><span className="session-preview-code">{codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart + index)}</span></td>
                   <td>{namePrefix.trim() || 'Đợt thi'} · Ca {pad2(index + 1)}</td>
                   <td>{dayLabel(slot.startsAt)} {timeLabel(slot.startsAt)}</td>
                   <td>{timeLabel(slot.endsAt)}</td>
