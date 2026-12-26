@@ -339,6 +339,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       EXAM_CHECKSUM_MISMATCH: 'Mã kiểm tra của gói đề không khớp. Hãy báo quản trị viên kho đề.',
       EXAM_REVISION_MISMATCH: 'Thông tin phiên bản của gói đề không khớp. Hãy báo quản trị viên kho đề.',
       EXAM_MATCHING_KEY_MISMATCH: 'Mã đối chiếu của API client không khớp với cấu hình kho đề. Hãy báo quản trị viên.',
+      EXAM_MEDIA_URL_INVALID: 'Đề có link audio hoặc hình ảnh không hợp lệ. Hãy báo người soạn đề kiểm tra lại.',
+      EXAM_MEDIA_NOT_FOUND: 'Không tìm thấy một tệp audio hoặc hình ảnh của đề. Hãy báo người soạn đề tải lại tệp đó.',
+      EXAM_MEDIA_TYPE_UNSUPPORTED: 'Đề có tệp audio hoặc hình ảnh sai định dạng. Hãy báo người soạn đề thay tệp khác.',
+      EXAM_MEDIA_TOO_LARGE: 'Đề có tệp audio hoặc hình ảnh lớn hơn 50 MB. Hãy báo người soạn đề giảm dung lượng.',
+      EXAM_MEDIA_UNREACHABLE: 'Không tải được audio hoặc hình ảnh của đề. Hãy kiểm tra kết nối Internet của máy chủ rồi thử lại.',
+      EXAM_MEDIA_STORAGE_UNAVAILABLE: 'Máy chủ thi chưa lưu được audio và hình ảnh của đề. Hãy báo quản trị viên kiểm tra kho lưu trữ.',
       FORBIDDEN: 'Tài khoản không có quyền thực hiện thao tác này.',
     };
     if (Object.hasOwn(errors, code)) throw new Error(errors[code]);
