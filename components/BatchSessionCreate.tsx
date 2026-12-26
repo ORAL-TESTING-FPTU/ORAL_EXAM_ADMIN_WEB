@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LuCalendarPlus, LuCircleCheck, LuLayers, LuPlus, LuTriangleAlert, LuX } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
+import { ProtectionModeField } from '@/components/SessionProtection';
+import type { ProtectionMode } from '@/utils/protection';
 import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -37,6 +39,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
   const [gapMin, setGapMin] = useState(30);
   const [perDay, setPerDay] = useState(4);
   const [graceSeconds, setGraceSeconds] = useState(0);
+  const [protectionMode, setProtectionMode] = useState<ProtectionMode>('OFF');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const codeTouched = useRef(false);
@@ -123,6 +126,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
           codePrefix: codePrefix.trim(),
           namePrefix: namePrefix.trim(),
           lateUploadGraceSeconds: graceSeconds,
+          protectionMode,
           ...(source ? { formSourceId: source } : {}),
           slots: usable.map(({ startsAt, endsAt }) => ({ startsAt, endsAt })),
         }),
@@ -169,6 +173,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
         <label>Nghỉ giữa ca (phút)<input type="number" min={0} max={240} step={5} value={gapMin} onChange={(event) => setGapMin(Math.max(0, Number(event.target.value) || 0))} /></label>
         <label>Số ca mỗi ngày<input type="number" min={1} max={12} value={perDay} onChange={(event) => setPerDay(Math.min(12, Math.max(1, Number(event.target.value) || 1)))} /></label>
         <label>Gia hạn tải audio (giây)<input type="number" min={0} max={3600} step={30} value={graceSeconds} onChange={(event) => setGraceSeconds(Math.max(0, Number(event.target.value) || 0))} /></label>
+        <ProtectionModeField onChange={setProtectionMode} />
         <label>Mã nguồn đề (tùy chọn)<input value={formSourceId} onChange={(event) => setFormSourceId(event.target.value)} placeholder="VD: PEN401-F04" maxLength={36} autoComplete="off" /><small>Ghi nhận cho từng ca; nạp đề trong chi tiết ca.</small></label>
       </div>
 

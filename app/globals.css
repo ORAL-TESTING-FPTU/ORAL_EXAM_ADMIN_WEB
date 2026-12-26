@@ -932,6 +932,19 @@
 .progress-lock-badge { display: inline-flex; align-items: center; gap: 5px; color: #a63b32; font-size: 10px; font-weight: 700; white-space: nowrap; cursor: help; }
 .progress-lock-badge svg { width: 12px; height: 12px; }
 .progress-violation-count { color: #b3452f; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.guard-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; }
+.guard-badge svg { width: 12px; height: 12px; flex: 0 0 12px; }
+.guard-badge.is-ok { color: #26745f; }
+.guard-badge.is-note { color: #936711; }
+.guard-badge.is-off { color: #a63b32; }
+.session-protection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0 0 12px; padding: 10px 14px; border: 1px solid #e5ebe7; border-radius: 8px; background: #fafcfb; color: #52645a; font-size: 11px; }
+.session-protection-mode { display: inline-flex; align-items: center; gap: 6px; }
+.session-protection-mode svg { width: 15px; height: 15px; }
+.session-protection-mode.enforce { color: #26745f; }
+.session-protection-mode.monitor { color: #936711; }
+.session-protection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.session-protection-actions .button { min-height: 30px; font-size: 11px; }
+.proctor-roster-card .session-protection { margin: 12px 14px 0; }
 .progress-lock-button { color: #a63b32; }
 .progress-unlock-button { color: #26745f; }
 .progress-pagination { border: 0; border-top: 1px solid #edf0ed; border-radius: 0; }

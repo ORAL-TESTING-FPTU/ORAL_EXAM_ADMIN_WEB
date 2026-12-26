@@ -56,6 +56,8 @@ import SystemAdminConsole from '@/components/SystemAdminConsole';
 import LockCandidateModal from '@/components/LockCandidateModal';
 import OverviewBoard from '@/components/OverviewBoard';
 import SessionsEmptyState from '@/components/SessionsEmptyState';
+import { GuardBadge, ProtectionModeField, SessionProtectionBar } from '@/components/SessionProtection';
+import { findingLabel, type GuardStatus, type ProtectionMode } from '@/utils/protection';
 import BatchSessionCreate from '@/components/BatchSessionCreate';
 import ExamTermsManager from '@/components/ExamTermsManager';
 import { type ExamTerm, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from '@/components/exam-calendar';
@@ -83,6 +85,7 @@ type CandidateProgress = Candidate & {
   lock?: CandidateLock | null;
   violationCount?: number;
   reentryPending: boolean;
+  guard?: GuardStatus | null;
 };
 type CandidateRecordings = {
   submissionId: string | null;
@@ -96,6 +99,7 @@ type Session = {
   id: string; code: string; name: string; subject: string; startsAt: string; endsAt: string;
 
   lateUploadGraceSeconds?: number;
+  protectionMode?: ProtectionMode;
   examCode: string | null; formSourceId: string | null; examRevisionNo: number | null;
   examChecksum: string | null; examImportedAt: string | null; status: string; proctors: User[]; candidates: Candidate[];
   termId: string | null; waveId: string | null;
@@ -164,18 +168,22 @@ const activityActionLabels: Record<string, string> = {
   CONCURRENT_LOGIN_BLOCKED: 'Cố đăng nhập trên thiết bị thứ 2 khi đang thi',
   EXAM_LOCKED_BY_PROCTOR: 'Giám thị khóa bài thi',
   EXAM_UNLOCKED_BY_PROCTOR: 'Giám thị mở khóa bài thi',
+  PROTECTION_FINDING: 'Phát hiện trên máy thi',
+  GUARD_LOST: 'Phần bảo vệ bị tắt',
+  GUARD_RESTORED: 'Phần bảo vệ chạy lại',
 };
 const blockedKeyLabels: Record<string, string> = {
   ALT_TAB: 'Alt+Tab', WIN_KEY: 'Phím Windows', ALT_F4: 'Alt+F4', ALT_ESC: 'Alt+Esc',
-  CTRL_ESC: 'Ctrl+Esc', CTRL_SHIFT_ESC: 'Ctrl+Shift+Esc', F11: 'F11', F12: 'F12',
-  PRINT_SCREEN: 'Print Screen', ALT_SPACE: 'Alt+Space',
+  WIN_TAB: 'Phím Windows+Tab', CTRL_ESC: 'Ctrl+Esc', CTRL_SHIFT_ESC: 'Ctrl+Shift+Esc', F11: 'F11', F12: 'F12',
+  PRINT_SCREEN: 'Print Screen', ALT_SPACE: 'Alt+Space', WIN_COMBO: 'Tổ hợp phím Windows',
 };
 const securityWarningActions = new Set([
   'WINDOW_FOCUS_LOST', 'BLOCKED_KEY_COMBINATION', 'EXAM_CLOSE_ATTEMPTED', 'CONCURRENT_LOGIN_BLOCKED',
+  'PROTECTION_FINDING', 'GUARD_LOST',
 ]);
 const ACTIVITY_FEED_PAGE_SIZE = 20;
 const violationLogActions = new Set([...securityWarningActions, 'CLOCK_CHANGE_DETECTED', 'EXAMINER_FLAG']);
-const activityDetailLabel = (detail: string) => blockedKeyLabels[detail] ?? detail;
+const activityDetailLabel = (detail: string) => blockedKeyLabels[detail] ?? findingLabel(detail);
 
 
 const statusLabel: Record<string, string> = { DRAFT: 'Nháp', SCHEDULED: 'Đã lên lịch', IN_PROGRESS: 'Đang thi', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy' };
@@ -399,6 +407,7 @@ export default function AdminDashboard() {
   const [recordingsRefreshKey, setRecordingsRefreshKey] = useState(0);
   const recordingsDebounceRef = useRef<number | undefined>(undefined);
   const [reentryCandidate, setReentryCandidate] = useState<CandidateProgress | null>(null);
+  const [reentryRoomCount, setReentryRoomCount] = useState(0);
   const [reentryReason, setReentryReason] = useState('Mất kết nối hoặc sự cố bất ngờ');
   const [reentrySubmitting, setReentrySubmitting] = useState(false);
   const [lockDialog, setLockDialog] = useState<{ candidate: CandidateProgress; mode: 'lock' | 'unlock' } | null>(null);
@@ -619,13 +628,13 @@ export default function AdminDashboard() {
   }, [error]);
 
   useEffect(() => {
-    if (!reentryCandidate) return;
+    if (!reentryCandidate && !reentryRoomCount) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !reentrySubmitting) setReentryCandidate(null);
+      if (event.key === 'Escape' && !reentrySubmitting) closeReentryDialog();
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [reentryCandidate, reentrySubmitting]);
+  }, [reentryCandidate, reentryRoomCount, reentrySubmitting]);
 
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
   useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setCandidatePage(1); setCandidateSearch(''); setMonitorSearch(''); setMonitorFilter('all'); setProgressPage(1); setMonitorSubmissionId(''); setCandidateRecordings(null); }, [selected?.id]);
@@ -827,6 +836,7 @@ export default function AdminDashboard() {
       const result = await request<{ session?: Session; id?: string; warnings?: string[] }>('/api/v1/exam-sessions', { method: 'POST', body: JSON.stringify({
         code: data.get('code'), name: data.get('name'), subject: data.get('subject'), startsAt, endsAt, examCode: data.get('examCode'),
         lateUploadGraceSeconds: Number(data.get('lateUploadGraceSeconds') ?? 0),
+        protectionMode: data.get('protectionMode'),
         ...(formSourceId ? { formSourceId } : {}),
         ...(draftTermId ? { termId: draftTermId } : {}),
         ...(draftWaveId ? { waveId: draftWaveId } : {}),
@@ -1060,8 +1070,26 @@ export default function AdminDashboard() {
     setReentryReason('Mất kết nối hoặc sự cố bất ngờ');
   }
 
+  function openRoomReentryDialog(count: number) {
+    setReentryRoomCount(count);
+    setReentryReason('Mất điện hoặc mất mạng cả phòng');
+  }
+
+  function closeReentryDialog() {
+    setReentryCandidate(null);
+    setReentryRoomCount(0);
+  }
+
+  async function relaxProtection() {
+    if (!canOperateExams(user?.role) || !selected) return;
+    const relaxed = await perform(() => request(`/api/v1/exam-sessions/${selected.id}`, {
+      method: 'PATCH', body: JSON.stringify({ protectionMode: 'MONITOR' }),
+    }), 'Đã ngừng chặn. Ca thi chỉ còn ghi nhận dấu hiệu gian lận.');
+    if (relaxed) setProgressRefreshKey((value) => value + 1);
+  }
+
   async function approveReentry() {
-    if (!hasPermission(user?.role, 'moderateExam') || !selected || !reentryCandidate || selected.status !== 'IN_PROGRESS' || !reentryCandidate.studentId) return;
+    if (!hasPermission(user?.role, 'moderateExam') || !selected || selected.status !== 'IN_PROGRESS' || (!reentryRoomCount && !reentryCandidate?.studentId)) return;
     const trimmedReason = reentryReason.trim();
     if (trimmedReason.length < 3) {
       setError('Lý do duyệt vào lại phải có ít nhất 3 ký tự.');
@@ -1069,12 +1097,12 @@ export default function AdminDashboard() {
     }
     setReentrySubmitting(true);
     const approved = await perform(() => request(
-      `/api/v1/exam-sessions/${selected.id}/candidates/${reentryCandidate.id}/reentry-approval`,
+      reentryCandidate ? `/api/v1/exam-sessions/${selected.id}/candidates/${reentryCandidate.id}/reentry-approval` : `/api/v1/exam-sessions/${selected.id}/reentry-approvals`,
       { method: 'POST', body: JSON.stringify({ reason: trimmedReason }) },
-    ), `Đã cho phép ${reentryCandidate.fullName} vào lại bài thi.`);
+    ), reentryCandidate ? `Đã cho phép ${reentryCandidate.fullName} vào lại bài thi.` : 'Đã cho phép các máy đang mất kết nối vào lại bài thi.');
     setReentrySubmitting(false);
     if (approved) {
-      setReentryCandidate(null);
+      closeReentryDialog();
       setProgressRefreshKey((value) => value + 1);
     }
   }
@@ -1282,6 +1310,7 @@ export default function AdminDashboard() {
                       <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.startsAt))} /></label><label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.endsAt))} /></label>
 
                       <label>Gia h&#7841;n t&#7843;i audio (gi&#226;y)<input name="lateUploadGraceSeconds" type="number" min={0} max={3600} step={30} defaultValue={selected.lateUploadGraceSeconds ?? 0} /><small>M&#225;y ch&#7911; gi&#7899;i h&#7841;n t&#7889;i &#273;a b&#7857;ng 10% th&#7901;i l&#432;&#7907;ng ca thi.</small></label>
+                      <ProtectionModeField name="protectionMode" defaultValue={selected.protectionMode} />
                     </div>
                     <div className="form-end"><button className="button secondary" disabled={busy}>Lưu thay đổi</button></div>
                   </form> : null}
@@ -1301,6 +1330,9 @@ export default function AdminDashboard() {
                       <div className="progress-monitor-tools"><span className={`progress-connection ${progressConnection}`}><i aria-hidden="true" />{selected.status === 'IN_PROGRESS' ? progressConnection === 'live' ? `Trực tiếp · ${candidateProgress?.sessionId === selected.id ? dateLabel(candidateProgress.refreshedAt) : 'đang tải...'}` : progressConnection === 'reconnecting' ? 'Đang kết nối lại...' : progressConnection === 'disconnected' ? 'Mất kết nối' : 'Đang kết nối...' : candidateProgress?.sessionId === selected.id ? `Dữ liệu · ${dateLabel(candidateProgress.refreshedAt)}` : 'Đang tải dữ liệu...'}</span><button className="button secondary" type="button" onClick={() => setProgressRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />{selected.status === 'IN_PROGRESS' ? 'Kết nối lại' : 'Làm mới'}</button></div>
                     </div>
                     {progressErrorLabel ? <div className="progress-error" role="alert">{progressErrorLabel}</div> : null}
+                    <SessionProtectionBar key={selected.id} mode={selected.protectionMode ?? 'OFF'} candidates={currentProgressCandidates} busy={busy}
+                      onRelax={canOperateExams(user.role) && selected.status === 'IN_PROGRESS' ? () => void relaxProtection() : undefined}
+                      onReenterRoom={hasPermission(user.role, 'moderateExam') && selected.status === 'IN_PROGRESS' ? openRoomReentryDialog : undefined} />
                     <div className="cand-toolbar">
                       <label className="cand-search"><LuSearch aria-hidden="true" /><span className="sr-only">Tìm thí sinh</span><input type="search" value={monitorSearch} onChange={(event) => { setMonitorSearch(event.target.value); setProgressPage(1); }} placeholder="Tìm theo tên hoặc MSSV" />{monitorSearch ? <button className="cand-search-clear" type="button" aria-label="Xóa tìm kiếm" onClick={() => { setMonitorSearch(''); setProgressPage(1); }}><LuX aria-hidden="true" /></button> : null}</label>
                       <div className="cand-filters" role="group" aria-label="Lọc theo trạng thái bài thi">
@@ -1323,7 +1355,7 @@ export default function AdminDashboard() {
                         <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                         <td>{submissionId ? <button className="cand-student cand-student-link" type="button" title="Xem bài làm" onClick={() => setMonitorSubmissionId(submissionId)}><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></button> : <div className="cand-student"><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></div>}</td>
                         <td><div className="cand-attendance-cell"><div className="cand-attendance-line"><span className={`cand-status ${attendance.toLowerCase()}`} title={candidate.attendanceUpdatedAt ? `Cập nhật ${dateLabel(candidate.attendanceUpdatedAt)}` : undefined}><i aria-hidden="true" />{attendance === 'PRESENT' ? 'Có mặt' : attendance === 'ABSENT' ? 'Vắng mặt' : 'Chưa điểm danh'}</span>{canEditAttendance ? <span className="cand-attendance-actions">{attendance !== 'PRESENT' ? <button className="present" type="button" disabled={busy} onClick={() => void updateAttendance(candidate.id, 'PRESENT')}><LuCheck aria-hidden="true" />Có mặt</button> : null}{attendance !== 'ABSENT' ? <button className="absent" type="button" disabled={busy} onClick={() => void updateAttendance(candidate.id, 'ABSENT')}><LuX aria-hidden="true" />Vắng</button> : null}</span> : null}</div>{candidate.attendanceUpdatedAt ? <small className="cand-updated">Cập nhật {dateLabel(candidate.attendanceUpdatedAt)}</small> : null}</div></td>
-                        <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`} title={candidate.examStatus === 'LOCKED' ? lockTooltip : undefined}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock && candidate.examStatus !== 'LOCKED' ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}{violationCount > 0 ? <small className="progress-violation-count">Vi phạm: {violationCount}</small> : null}</div></td>
+                        <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`} title={candidate.examStatus === 'LOCKED' ? lockTooltip : undefined}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock && candidate.examStatus !== 'LOCKED' ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}{violationCount > 0 ? <small className="progress-violation-count">Vi phạm: {violationCount}</small> : null}<GuardBadge guard={candidate.guard} /></div></td>
                         <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                         {selected.status === 'IN_PROGRESS' ? <td className="progress-reentry-cell"><div className="progress-action-stack">
                           {moderationAction === 'unlock' ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" title="Mở khóa máy" disabled={busy} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : moderationAction === 'reenter' ? <button className="button secondary progress-reentry-button" type="button" title="Cho vào lại" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Vào lại</button> : moderationAction === 'pending' ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt · Chờ vào lại</small> : moderationAction === 'lock' ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" title="Khóa máy" disabled={busy} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa</button> : <span className="table-muted">—</span>}
@@ -1404,6 +1436,9 @@ export default function AdminDashboard() {
                       <div className="progress-summary-item"><span className="progress-summary-dot locked" /><span>Đã khóa</span><strong>{progressCounts.LOCKED}</strong></div>
                     </div> : null}
                     {progressErrorLabel ? <div className="progress-error" role="alert">{progressErrorLabel}</div> : null}
+                    <SessionProtectionBar key={selected.id} mode={selected.protectionMode ?? 'OFF'} candidates={currentProgressCandidates} busy={busy}
+                      onRelax={canOperateExams(user.role) && selected.status === 'IN_PROGRESS' ? () => void relaxProtection() : undefined}
+                      onReenterRoom={hasPermission(user.role, 'moderateExam') && selected.status === 'IN_PROGRESS' ? openRoomReentryDialog : undefined} />
                      {currentProgressCandidates.length ? <><div className="progress-table-card"><div className="progress-table-wrap"><table className="progress-table"><colgroup><col className="progress-col-index" /><col className="progress-col-name" /><col className="progress-col-status" /><col className="progress-col-started" /><col className="progress-col-action" /></colgroup><thead><tr><th>STT</th><th>Họ và tên</th><th>Trạng thái bài thi</th><th>Bắt đầu</th><th>Thao tác</th></tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => {
                       const violationCount = candidate.violationCount ?? 0;
                       const submissionId = candidate.submissionId;
@@ -1414,7 +1449,7 @@ export default function AdminDashboard() {
                       return <tr key={candidate.id}>
                       <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
                       <td><div className="progress-student"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></div></td>
-                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`} title={candidate.examStatus === 'LOCKED' ? lockTooltip : undefined}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock && candidate.examStatus !== 'LOCKED' ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}{violationCount > 0 ? <small className="progress-violation-count">Vi phạm: {violationCount}</small> : null}</div></td>
+                      <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`} title={candidate.examStatus === 'LOCKED' ? lockTooltip : undefined}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock && candidate.examStatus !== 'LOCKED' ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}{violationCount > 0 ? <small className="progress-violation-count">Vi phạm: {violationCount}</small> : null}<GuardBadge guard={candidate.guard} /></div></td>
                        <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                        <td className="progress-reentry-cell">
                          <div className="progress-action-stack">
@@ -1523,6 +1558,7 @@ export default function AdminDashboard() {
                         <label>Bắt đầu<span className="session-input"><LuClock aria-hidden="true" /><input key={`start-${draftTermId}-${draftWaveId}-${datesResetKey}`} name="startsAt" type="datetime-local" required defaultValue={sessionDraft.startsAt} /></span></label>
                         <label>Kết thúc<span className="session-input"><LuClock aria-hidden="true" /><input key={`end-${draftTermId}-${draftWaveId}-${datesResetKey}`} name="endsAt" type="datetime-local" required defaultValue={sessionDraft.endsAt} /></span></label>
                         <label>Gia hạn tải audio (giây)<span className="session-input"><LuTimer aria-hidden="true" /><input name="lateUploadGraceSeconds" type="number" min={0} max={3600} step={30} defaultValue={0} /></span><small>Máy chủ giới hạn tối đa bằng 10% thời lượng ca thi.</small></label>
+                        <ProtectionModeField name="protectionMode" />
                       </div>
                       {draftMinutes != null ? <div className={`session-duration${draftMinutes > 0 ? '' : ' invalid'}`} role="status" aria-live="polite">
                         {draftMinutes > 0
@@ -1659,18 +1695,19 @@ export default function AdminDashboard() {
           ) : null}
           </div>
         </div>
-        {reentryCandidate ? <div className="reentry-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !reentrySubmitting) setReentryCandidate(null); }}>
+        {reentryCandidate || reentryRoomCount ? <div className="reentry-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !reentrySubmitting) closeReentryDialog(); }}>
           <section className="reentry-modal" role="dialog" aria-modal="true" aria-labelledby="reentry-modal-title">
             <header className="reentry-modal-head">
               <div><p className="eyebrow">DUYỆT XỬ LÝ SỰ CỐ</p><h2 id="reentry-modal-title">Cho phép vào lại bài thi</h2></div>
-              <button className="icon-button" type="button" aria-label="Đóng hộp thoại" disabled={reentrySubmitting} onClick={() => setReentryCandidate(null)}><LuX aria-hidden="true" /></button>
+              <button className="icon-button" type="button" aria-label="Đóng hộp thoại" disabled={reentrySubmitting} onClick={closeReentryDialog}><LuX aria-hidden="true" /></button>
             </header>
             <div className="reentry-modal-body">
-              <div className="reentry-candidate"><span className="avatar" aria-hidden="true">{reentryCandidate.fullName.slice(0, 1).toUpperCase()}</span><div><strong>{reentryCandidate.fullName}</strong><span>{reentryCandidate.candidateRef} · {reentryCandidate.studentId}</span></div></div>
+              {reentryCandidate ? <div className="reentry-candidate"><span className="avatar" aria-hidden="true">{reentryCandidate.fullName.slice(0, 1).toUpperCase()}</span><div><strong>{reentryCandidate.fullName}</strong><span>{reentryCandidate.candidateRef} · {reentryCandidate.studentId}</span></div></div>
+                : <div className="reentry-candidate"><span className="avatar" aria-hidden="true"><LuUsers /></span><div><strong>{reentryRoomCount} máy đang mất kết nối</strong><span>Sinh viên đang bị khóa bài không được mở trong lần duyệt này.</span></div></div>}
               <p className="reentry-modal-description">Sinh viên sẽ được tiếp tục bài thi hiện tại. Chỉ duyệt khi đã xác minh sự cố như mất mạng, mất điện hoặc lỗi thiết bị.</p>
               <label className="reentry-reason-field">Lý do duyệt<textarea autoFocus rows={3} maxLength={500} value={reentryReason} onChange={(event) => setReentryReason(event.target.value)} placeholder="Nhập lý do để lưu vào nhật ký…" /></label>
             </div>
-            <footer className="reentry-modal-actions"><button className="button secondary" type="button" disabled={reentrySubmitting} onClick={() => setReentryCandidate(null)}>Hủy</button><button className="button primary" type="button" disabled={reentrySubmitting || reentryReason.trim().length < 3} onClick={() => void approveReentry()}><LuRotateCcw aria-hidden="true" />{reentrySubmitting ? 'Đang duyệt…' : 'Duyệt cho vào lại'}</button></footer>
+            <footer className="reentry-modal-actions"><button className="button secondary" type="button" disabled={reentrySubmitting} onClick={closeReentryDialog}>Hủy</button><button className="button primary" type="button" disabled={reentrySubmitting || reentryReason.trim().length < 3} onClick={() => void approveReentry()}><LuRotateCcw aria-hidden="true" />{reentrySubmitting ? 'Đang duyệt…' : 'Duyệt cho vào lại'}</button></footer>
           </section>
         </div> : null}
         {lockDialog && selected ? <LockCandidateModal candidate={lockDialog.candidate} mode={lockDialog.mode} onClose={closeLockDialog} onSubmit={submitCandidateLock} /> : null}
