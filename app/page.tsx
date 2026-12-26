@@ -102,6 +102,44 @@ type Session = {
   term: { id: string; code: string; name: string } | null;
   wave: { id: string; code: string; name: string; kind: string; startsAt: string; endsAt: string } | null;
 };
+const MOCK_SESSIONS: Session[] = Array.from({ length: 10 }, (_, index) => {
+  const day = 27 + index;
+  const startsAt = new Date(Date.UTC(2026, 11, day, 2 + (index % 6), (index % 2) * 30)).toISOString();
+  const status = ['SCHEDULED', 'IN_PROGRESS', 'DRAFT', 'COMPLETED', 'SCHEDULED'][index % 5];
+  return {
+    id: `mock-session-${String(index + 1).padStart(2, '0')}`,
+    code: `DEMO-${String(index + 1).padStart(3, '0')}`,
+    name: ['English Speaking Final', 'PEN401 Oral Assessment', 'Kiểm tra nói học phần 4', 'English B1 Retake'][index % 4],
+    subject: ['English', 'PEN401', 'English Speaking'][index % 3],
+    startsAt,
+    endsAt: new Date(new Date(startsAt).getTime() + 90 * 60_000).toISOString(),
+    examCode: index % 3 === 0 ? null : `ORAL-${String.fromCharCode(65 + (index % 4))}`,
+    formSourceId: null,
+    examRevisionNo: null,
+    examChecksum: null,
+    examImportedAt: null,
+    status,
+    proctors: [],
+    candidates: Array.from({ length: [8, 16, 24, 32, 12][index % 5] }, (_, candidateIndex) => ({
+      id: `mock-candidate-${index + 1}-${candidateIndex + 1}`,
+      candidateRef: `SE${String(2026000 + index * 40 + candidateIndex + 1)}`,
+      fullName: `Thí sinh ${String(candidateIndex + 1).padStart(2, '0')}`,
+      studentId: null,
+      attendanceStatus: 'PENDING',
+    })),
+    termId: `mock-term-${index % 2 + 1}`,
+    waveId: `mock-wave-${index % 3 + 1}`,
+    term: { id: `mock-term-${index % 2 + 1}`, code: index % 2 ? 'SP26' : 'FA26', name: index % 2 ? 'Spring 2026' : 'Fall 2026' },
+    wave: {
+      id: `mock-wave-${index % 3 + 1}`,
+      code: ['PE', 'FE', 'RE'][index % 3],
+      name: ['Thi thực hành', 'Thi kết thúc học phần', 'Thi lại'][index % 3],
+      kind: ['PRACTICAL', 'FINAL', 'RETAKE'][index % 3],
+      startsAt,
+      endsAt: new Date(new Date(startsAt).getTime() + 7 * 24 * 60 * 60_000).toISOString(),
+    },
+  };
+});
 type Proctor = User;
 type StudentActivityEntry = {
   id: string; studentId: string | null; studentName: string | null; candidateRef: string | null;
@@ -315,6 +353,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('overview');
+  const [mockMode, setMockMode] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [proctors, setProctors] = useState<Proctor[]>([]);
@@ -389,10 +428,14 @@ export default function AdminDashboard() {
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mock') === '1') {
+      setMockMode(true);
+      setActiveTab('sessions');
+    }
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
     if (navigation?.type === 'reload') return;
 
-    const params = new URLSearchParams(window.location.search);
     const tab = params.get('tab');
     const sessionIdFromUrl = params.get('sessionId');
     if (sessionIdFromUrl) {
@@ -582,7 +625,7 @@ export default function AdminDashboard() {
   useEffect(() => { setCandidateStudentId(''); setAssignedProctorId(''); setCandidatePage(1); setCandidateSearch(''); setMonitorSearch(''); setMonitorFilter('all'); setProgressPage(1); setMonitorSubmissionId(''); setCandidateRecordings(null); }, [selected?.id]);
   useEffect(() => { setProgressPage(1); }, [monitorSearch, monitorFilter]);
   useEffect(() => {
-    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status !== 'IN_PROGRESS' || detailTab !== 'progress') return;
+    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status !== 'IN_PROGRESS' || !(detailTab === 'progress' || (user?.role === 'PROCTOR' && detailTab === 'students'))) return;
     setProgressConnection('connecting');
     setProgressError('');
     const stream = new EventSource(`${API}/api/v1/exam-sessions/${selected.id}/progress/stream`, { withCredentials: true });
@@ -618,7 +661,7 @@ export default function AdminDashboard() {
     };
   }, [activeTab, sessionDetailOpen, selected?.id, selected?.status, detailTab, progressRefreshKey, user?.role, load]);
   useEffect(() => {
-    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status === 'IN_PROGRESS' || detailTab !== 'progress') return;
+    if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || selected.status === 'IN_PROGRESS' || !(detailTab === 'progress' || (user?.role === 'PROCTOR' && detailTab === 'students'))) return;
     const controller = new AbortController();
     setProgressConnection('connecting');
     setProgressError('');
@@ -639,7 +682,7 @@ export default function AdminDashboard() {
         setProgressError(reason instanceof Error ? reason.message : 'Không tải được trạng thái sinh viên.');
       });
     return () => controller.abort();
-  }, [activeTab, sessionDetailOpen, selected?.id, selected?.status, detailTab, progressRefreshKey]);
+  }, [activeTab, sessionDetailOpen, selected?.id, selected?.status, detailTab, progressRefreshKey, user?.role]);
   useEffect(() => {
     if (activeTab !== 'sessions' || !sessionDetailOpen || !selected || detailTab !== 'progress' || !canOperateExams(user?.role)) return;
     const controller = new AbortController();
@@ -664,7 +707,8 @@ export default function AdminDashboard() {
     return () => controller.abort();
   }, [activeTab, sessionDetailOpen, selected?.id, detailTab, recordingsRefreshKey, user?.role]);
   const sessionStatusRank: Record<string, number> = { IN_PROGRESS: 0, DRAFT: 1, SCHEDULED: 2, COMPLETED: 3, CANCELLED: 4 };
-  const filteredSessions = sessions.filter((item) =>
+  const sessionSource = mockMode ? MOCK_SESSIONS : sessions;
+  const filteredSessions = sessionSource.filter((item) =>
     (!sessionTermFilter || item.termId === sessionTermFilter) && (!sessionWaveFilter || item.waveId === sessionWaveFilter));
   const orderedSessions = [...filteredSessions].sort((a, b) => {
     const rank = (sessionStatusRank[a.status] ?? 5) - (sessionStatusRank[b.status] ?? 5);
@@ -690,7 +734,9 @@ export default function AdminDashboard() {
   const lastVisibleCandidate = Math.min(currentCandidatePage * candidatePageSize, detailCandidateCount);
   const studentById = new Map(students.map((student) => [student.id, student]));
   const currentProgressCandidates = candidateProgress && candidateProgress.sessionId === selected?.id ? candidateProgress.candidates : [];
-  const canViewSubmissions = canOperateExams(user?.role);
+  const canViewSubmissions = canOperateExams(user?.role) || user?.role === 'PROCTOR';
+  const isProctor = user?.role === 'PROCTOR';
+  const studentsTabActive = detailTab === 'students' || (isProctor && detailTab === 'progress');
   const monitorAudioByCandidate = candidateRecordings && candidateRecordings.sessionId === selected?.id ? candidateRecordings.byCandidate : {};
   const monitorCandidates = currentProgressCandidates.filter((candidate) => {
     const term = monitorSearch.trim().toLocaleLowerCase('vi-VN');
@@ -1169,6 +1215,7 @@ export default function AdminDashboard() {
               {!sessionDetailOpen ? <>
               <div className="session-layout list-only table-view">
                 <section className="panel session-list" aria-label="Danh sách ca thi">
+                  {mockMode ? <div className="session-preview-banner" role="status"><strong>Đang xem 10 ca thi mẫu</strong><span>Dữ liệu chỉ để xem giao diện; thao tác mở ca đã tắt.</span><a href="/?tab=sessions">Quay lại dữ liệu thật</a></div> : null}
                   {terms.length ? <div className="session-filter-bar" aria-label="Lọc ca thi theo kỳ và đợt">
                     <DropdownSelect ariaLabel="Lọc theo kỳ" value={sessionTermFilter} onChange={(value) => { setSessionTermFilter(value); setSessionWaveFilter(''); setSessionPage(1); }} options={[{ value: '', label: 'Tất cả kỳ' }, ...terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))]} placeholder="Tất cả kỳ" />
                     <DropdownSelect ariaLabel="Lọc theo đợt" value={sessionWaveFilter} onChange={(value) => { setSessionWaveFilter(value); setSessionPage(1); }} options={[{ value: '', label: 'Tất cả đợt' }, ...(sessionTermFilter ? (terms.find((item) => item.id === sessionTermFilter)?.waves ?? []).map((wave) => ({ value: wave.id, label: wave.name, leading: <span className={`wave-code-chip kind-${wave.kind.toLowerCase()}`}>{wave.code}</span> })) : terms.flatMap((item) => item.waves.map((wave) => ({ value: wave.id, label: `${item.code} · ${wave.name}`, leading: <span className={`wave-code-chip kind-${wave.kind.toLowerCase()}`}>{wave.code}</span> }))))]} placeholder="Tất cả đợt" />
@@ -1176,9 +1223,14 @@ export default function AdminDashboard() {
                     <span className="session-filter-count">{filteredSessions.length.toLocaleString('vi-VN')} ca phù hợp</span>
                   </div> : null}
                   {filteredSessions.length ? <><div className="session-table-scroll"><table className="session-table"><thead><tr><th>Mã ca</th><th>Tên kỳ thi</th><th>Kỳ · Đợt</th><th>Môn thi</th><th>Mã đề</th><th>Bắt đầu</th><th>Thí sinh</th><th>Trạng thái</th></tr></thead><tbody>{visibleSessions.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected' : ''}>
-                    <td><button className="session-table-select" type="button" aria-pressed={selected?.id === item.id} onClick={() => openSession(item.id)}>{item.code}</button></td>
+                    <td><button className="session-table-select" type="button" disabled={mockMode} aria-pressed={selected?.id === item.id} onClick={() => openSession(item.id)}>{item.code}</button></td>
                     <td className="session-table-name">{item.name}</td><td>{item.term ? <span className="session-term-chip"><strong>{item.term.code}</strong>{item.wave ? <><i aria-hidden="true">·</i>{item.wave.code}</> : null}</span> : <span className="table-muted">—</span>}</td><td>{item.subject}</td><td>{item.examCode || <span className="table-muted">Chưa có mã đề</span>}</td><td>{dateLabel(item.startsAt)}</td><td>{item.candidates.length.toLocaleString('vi-VN')}</td><td><span className={`badge ${item.status.toLowerCase()}`}>{statusLabel[item.status] ?? item.status}</span></td>
-                  </tr>)}</tbody></table></div><div className="session-table-pagination">
+                  </tr>)}</tbody></table></div><div className="session-cards">{visibleSessions.map((item) => <button key={item.id} type="button" disabled={mockMode} className="session-card" onClick={() => openSession(item.id)}>
+                    <span className="session-card-top"><strong>{item.code}</strong><span className={`badge ${item.status.toLowerCase()}`}>{statusLabel[item.status] ?? item.status}</span></span>
+                    <span className="session-card-name">{item.name}</span>
+                    <span className="session-card-chips">{item.term ? <span className="session-term-chip"><strong>{item.term.code}</strong>{item.wave ? <><i aria-hidden="true">·</i>{item.wave.code}</> : null}</span> : null}<span className="session-card-subject">{item.subject}</span></span>
+                    <span className="session-card-meta"><span><small>Bắt đầu</small><strong>{dateLabel(item.startsAt)}</strong></span><span><small>Thí sinh</small><strong>{item.candidates.length.toLocaleString('vi-VN')}</strong></span><span><small>Mã đề</small><strong>{item.examCode || '—'}</strong></span></span>
+                  </button>)}</div><div className="session-table-pagination">
                     <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleSession}–{lastVisibleSession}</strong> trong <strong>{filteredSessions.length}</strong> ca</span>
                     <div className="session-pagination-controls"><button type="button" disabled={currentSessionPage <= 1} aria-label="Trang trước" onClick={() => setSessionPage(currentSessionPage - 1)}>Trước</button><span>Trang <strong>{currentSessionPage}</strong> / {sessionPageCount}</span><button type="button" disabled={currentSessionPage >= sessionPageCount} aria-label="Trang sau" onClick={() => setSessionPage(currentSessionPage + 1)}>Sau</button></div>
                     <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số ca mỗi trang" value={String(sessionPageSize)} onChange={(value) => { setSessionPageSize(Number(value)); setSessionPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
@@ -1192,9 +1244,9 @@ export default function AdminDashboard() {
                   </div></div>
                   <div className="detail-tabs" role="tablist" aria-label="Thông tin ca thi">
                     <button id="detail-tab-config" className={detailTab === 'config' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'config'} aria-controls="detail-panel-config" onClick={() => setDetailTab('config')}>Cấu hình ca thi</button>
-                    <button id="detail-tab-students" className={detailTab === 'students' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'students'} aria-controls="detail-panel-students" onClick={() => setDetailTab('students')}>Sinh viên<span className="detail-tab-count">{selected.candidates.length}</span></button>
+                    <button id="detail-tab-students" className={studentsTabActive ? 'active' : ''} type="button" role="tab" aria-selected={studentsTabActive} aria-controls="detail-panel-students" onClick={() => setDetailTab('students')}>Sinh viên<span className="detail-tab-count">{selected.candidates.length}</span></button>
                     <button id="detail-tab-proctors" className={detailTab === 'proctors' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'proctors'} aria-controls="detail-panel-proctors" onClick={() => setDetailTab('proctors')}>Giám thị<span className="detail-tab-count">{selected.proctors.length}</span></button>
-                    <button id="detail-tab-progress" className={detailTab === 'progress' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'progress'} aria-controls="detail-panel-progress" onClick={() => setDetailTab('progress')}>Theo dõi bài làm</button>
+                    {!isProctor ? <button id="detail-tab-progress" className={detailTab === 'progress' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'progress'} aria-controls="detail-panel-progress" onClick={() => setDetailTab('progress')}>Theo dõi bài làm</button> : null}
                     <button id="detail-tab-logs" className={detailTab === 'logs' ? 'active' : ''} type="button" role="tab" aria-selected={detailTab === 'logs'} aria-controls="detail-panel-logs" onClick={() => setDetailTab('logs')}>Nhật ký trực tiếp</button>
                   </div>
                   <div key={detailTab} className="detail-tab-content">
@@ -1226,9 +1278,58 @@ export default function AdminDashboard() {
                   </form> : null}
 
                   </div> : null}
-                  {detailTab === 'students' || detailTab === 'proctors' ? <div className="detail-participants detail-participants-single">
-                  {detailTab === 'students' ? <section className="participant-section candidate-section">
-                   <div className="roster-head participant-head"><div className="participant-heading"><span className="participant-icon"><LuUsers aria-hidden="true" /></span><div><h3>Điểm danh thí sinh</h3><span>{user.role === 'PROCTOR' ? 'Chạm một lần để ghi nhận trạng thái' : 'Danh sách dự thi của ca'}</span></div></div><span className="participant-count">{selected.candidates.length} sinh viên</span></div>
+                  {studentsTabActive || detailTab === 'proctors' ? <div className="detail-participants detail-participants-single">
+                  {studentsTabActive ? <section className="participant-section candidate-section">
+                   <div className="roster-head participant-head"><div className="participant-heading"><span className="participant-icon"><LuUsers aria-hidden="true" /></span><div><h3>{isProctor ? 'Sinh viên & bài làm' : 'Điểm danh thí sinh'}</h3><span>{isProctor ? 'Điểm danh, tiến độ và bài làm của thí sinh' : 'Danh sách dự thi của ca'}</span></div></div><span className="participant-count">{selected.candidates.length} sinh viên</span></div>
+                  {isProctor ? <div className="cand-card proctor-roster-card">
+                    <div className="proctor-roster-tools">
+                      {hasProgressSnapshot && !progressError ? <div className="progress-summary" aria-label="Tổng quan tiến độ">
+                        <div className="progress-summary-item"><span className="progress-summary-dot not-started" /><span>Chưa vào thi</span><strong>{progressCounts.NOT_STARTED}</strong></div>
+                        <div className="progress-summary-item"><span className="progress-summary-dot in-progress" /><span>Đang làm bài</span><strong>{progressCounts.IN_PROGRESS}</strong></div>
+                        <div className="progress-summary-item"><span className="progress-summary-dot submitted" /><span>Đã nộp</span><strong>{progressCounts.SUBMITTED}</strong></div>
+                        <div className="progress-summary-item"><span className="progress-summary-dot locked" /><span>Đã khóa</span><strong>{progressCounts.LOCKED}</strong></div>
+                      </div> : <span className="proctor-roster-loading">Đang tải trạng thái sinh viên…</span>}
+                      <div className="progress-monitor-tools"><span className={`progress-connection ${progressConnection}`}><i aria-hidden="true" />{selected.status === 'IN_PROGRESS' ? progressConnection === 'live' ? `Trực tiếp · ${candidateProgress?.sessionId === selected.id ? dateLabel(candidateProgress.refreshedAt) : 'đang tải...'}` : progressConnection === 'reconnecting' ? 'Đang kết nối lại...' : progressConnection === 'disconnected' ? 'Mất kết nối' : 'Đang kết nối...' : candidateProgress?.sessionId === selected.id ? `Dữ liệu · ${dateLabel(candidateProgress.refreshedAt)}` : 'Đang tải dữ liệu...'}</span><button className="button secondary" type="button" onClick={() => setProgressRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />{selected.status === 'IN_PROGRESS' ? 'Kết nối lại' : 'Làm mới'}</button></div>
+                    </div>
+                    {progressErrorLabel ? <div className="progress-error" role="alert">{progressErrorLabel}</div> : null}
+                    <div className="cand-toolbar">
+                      <label className="cand-search"><LuSearch aria-hidden="true" /><span className="sr-only">Tìm thí sinh</span><input type="search" value={monitorSearch} onChange={(event) => { setMonitorSearch(event.target.value); setProgressPage(1); }} placeholder="Tìm theo tên hoặc MSSV" />{monitorSearch ? <button className="cand-search-clear" type="button" aria-label="Xóa tìm kiếm" onClick={() => { setMonitorSearch(''); setProgressPage(1); }}><LuX aria-hidden="true" /></button> : null}</label>
+                      <div className="cand-filters" role="group" aria-label="Lọc theo trạng thái bài thi">
+                        <button className={`cand-filter all ${monitorFilter === 'all' ? 'active' : ''}`} type="button" aria-pressed={monitorFilter === 'all'} onClick={() => { setMonitorFilter('all'); setProgressPage(1); }}>Tất cả<strong>{currentProgressCandidates.length}</strong></button>
+                        <button className={`cand-filter not-started ${monitorFilter === 'NOT_STARTED' ? 'active' : ''}`} type="button" aria-pressed={monitorFilter === 'NOT_STARTED'} onClick={() => { setMonitorFilter('NOT_STARTED'); setProgressPage(1); }}><i aria-hidden="true" />Chưa vào<strong>{progressCounts.NOT_STARTED}</strong></button>
+                        <button className={`cand-filter in-progress ${monitorFilter === 'IN_PROGRESS' ? 'active' : ''}`} type="button" aria-pressed={monitorFilter === 'IN_PROGRESS'} onClick={() => { setMonitorFilter('IN_PROGRESS'); setProgressPage(1); }}><i aria-hidden="true" />Đang làm<strong>{progressCounts.IN_PROGRESS}</strong></button>
+                        <button className={`cand-filter submitted ${monitorFilter === 'SUBMITTED' ? 'active' : ''}`} type="button" aria-pressed={monitorFilter === 'SUBMITTED'} onClick={() => { setMonitorFilter('SUBMITTED'); setProgressPage(1); }}><i aria-hidden="true" />Đã nộp<strong>{progressCounts.SUBMITTED}</strong></button>
+                        <button className={`cand-filter locked ${monitorFilter === 'LOCKED' ? 'active' : ''}`} type="button" aria-pressed={monitorFilter === 'LOCKED'} onClick={() => { setMonitorFilter('LOCKED'); setProgressPage(1); }}><i aria-hidden="true" />Đã khóa<strong>{progressCounts.LOCKED}</strong></button>
+                      </div>
+                    </div>
+                    {visibleProgressCandidates.length ? <div className="progress-table-wrap"><table className={`progress-table proctor-roster-table${selected.status === 'IN_PROGRESS' ? ' live' : ''}`}><colgroup><col className="progress-col-index" /><col className="proctor-col-name" /><col className="proctor-col-attendance" /><col className="proctor-col-status" /><col className="proctor-col-started" />{selected.status === 'IN_PROGRESS' ? <col className="proctor-col-action" /> : null}</colgroup><thead><tr><th>STT</th><th>Sinh viên</th><th>Điểm danh</th><th>Trạng thái bài thi</th><th>Bắt đầu</th>{selected.status === 'IN_PROGRESS' ? <th>Thao tác</th> : null}</tr></thead><tbody>{visibleProgressCandidates.map((candidate, index) => {
+                      const attendance = candidate.attendanceStatus ?? 'PENDING';
+                      const avatarTone = ['green', 'blue', 'amber', 'plum'][[...candidate.fullName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4];
+                      const violationCount = candidate.violationCount ?? 0;
+                      const submissionId = candidate.submissionId;
+                      const lockedForReentry = candidate.submissionStatus === 'OPEN' && (candidate.connectionStatus === 'OFFLINE' || candidate.connectionStatus === 'UNKNOWN');
+                      const moderationAction = candidate.lock ? 'unlock' : selected.status === 'IN_PROGRESS' && candidate.studentId && lockedForReentry ? (candidate.reentryPending ? 'pending' : 'reenter') : selected.status === 'IN_PROGRESS' && candidate.studentId && candidate.examStatus === 'IN_PROGRESS' ? 'lock' : null;
+                      const lockTooltip = candidate.lock ? `Lý do: ${candidate.lock.reason}${candidate.lock.lockedByName || candidate.lock.lockedBy ? ` · Khóa bởi: ${candidate.lock.lockedByName ?? candidate.lock.lockedBy}` : ''}${candidate.lock.lockedAt ? ` · ${dateLabel(candidate.lock.lockedAt)}` : ''}` : undefined;
+                      return <tr key={candidate.id}>
+                        <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
+                        <td>{submissionId ? <button className="cand-student cand-student-link" type="button" title="Xem bài làm" onClick={() => setMonitorSubmissionId(submissionId)}><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></button> : <div className="cand-student"><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></div>}</td>
+                        <td><span className={`cand-status ${attendance.toLowerCase()}`} title={candidate.attendanceUpdatedAt ? `Cập nhật ${dateLabel(candidate.attendanceUpdatedAt)}` : undefined}><i aria-hidden="true" />{attendance === 'PRESENT' ? 'Có mặt' : attendance === 'ABSENT' ? 'Vắng mặt' : 'Chưa điểm danh'}</span></td>
+                        <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`} title={candidate.examStatus === 'LOCKED' ? lockTooltip : undefined}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock && candidate.examStatus !== 'LOCKED' ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}{violationCount > 0 ? <small className="progress-violation-count">Vi phạm: {violationCount}</small> : null}</div></td>
+                        <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
+                        {selected.status === 'IN_PROGRESS' ? <td className="progress-reentry-cell"><div className="progress-action-stack">
+                          {moderationAction === 'unlock' ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" title="Mở khóa máy" disabled={busy} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : moderationAction === 'reenter' ? <button className="button secondary progress-reentry-button" type="button" title="Cho vào lại" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Vào lại</button> : moderationAction === 'pending' ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt · Chờ vào lại</small> : moderationAction === 'lock' ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" title="Khóa máy" disabled={busy} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa</button> : <span className="table-muted">—</span>}
+                        </div></td> : null}
+                      </tr>;
+                    })}</tbody></table>
+                    {progressPageCount > 1 ? <div className="session-table-pagination progress-pagination">
+                      <span className="session-pagination-summary">Hiển thị <strong>{firstVisibleProgress}–{lastVisibleProgress}</strong> trong <strong>{monitorCandidates.length}</strong> sinh viên</span>
+                      <div className="session-pagination-controls"><button type="button" disabled={currentProgressPage <= 1} aria-label="Trang trước" onClick={() => setProgressPage(currentProgressPage - 1)}>Trước</button><span>Trang <strong>{currentProgressPage}</strong> / {progressPageCount}</span><button type="button" disabled={currentProgressPage >= progressPageCount} aria-label="Trang sau" onClick={() => setProgressPage(currentProgressPage + 1)}>Sau</button></div>
+                      <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(progressPageSize)} onChange={(value) => { setProgressPageSize(Number(value)); setProgressPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
+                    </div> : null}</div>
+                    : currentProgressCandidates.length ? <div className="cand-empty"><LuSearch aria-hidden="true" /><strong>Không tìm thấy thí sinh phù hợp</strong><span>Thử tìm bằng tên hoặc mã sinh viên khác, hoặc đổi bộ lọc trạng thái bài thi.</span>{monitorSearch || monitorFilter !== 'all' ? <button className="button secondary compact" type="button" onClick={() => { setMonitorSearch(''); setMonitorFilter('all'); setProgressPage(1); }}><LuX aria-hidden="true" />Xóa bộ lọc</button> : null}</div>
+                    : <div className="progress-empty"><LuUsers aria-hidden="true" /><strong>{hasProgressSnapshot ? 'Ca thi chưa có sinh viên' : 'Đang tải trạng thái sinh viên'}</strong><span>{hasProgressSnapshot ? 'Danh sách dự thi sẽ hiển thị tại đây khi được thêm vào ca.' : 'Dữ liệu sẽ xuất hiện ngay khi tải xong.'}</span></div>}
+                    {monitorSubmissionId ? <SubmissionDrawer submissionId={monitorSubmissionId} onClose={() => setMonitorSubmissionId('')} /> : null}
+                  </div> : <>
                   <div className="cand-card">
                   {canEditRoster ? (
                     <form key={`roster-add-${selected.id}`} className="form-grid roster-form" onSubmit={(event) => void addCandidate(event)}>
@@ -1247,7 +1348,7 @@ export default function AdminDashboard() {
                       <button className={`cand-filter absent ${candidateStatusFilter === 'ABSENT' ? 'active' : ''}`} type="button" aria-pressed={candidateStatusFilter === 'ABSENT'} onClick={() => { setCandidateStatusFilter('ABSENT'); setCandidatePage(1); }}><i aria-hidden="true" />Vắng<strong>{attendanceSummary.absent}</strong></button>
                     </div>
                   </div>
-                  {visibleCandidates.length ? <div className="cand-table-wrap"><table className="cand-table"><thead><tr><th className="cand-col-index">STT</th><th>Sinh viên</th><th>Điểm danh</th>{canOperateExams(user.role) ? <th>Bài làm</th> : null}{canEditRoster ? <th className="cand-col-actions">Thao tác</th> : null}</tr></thead><tbody>{visibleCandidates.map((candidate, index) => {
+                  {visibleCandidates.length ? <div className="cand-table-wrap"><table className="cand-table"><thead><tr><th className="cand-col-index">STT</th><th>Sinh viên</th><th>Điểm danh</th>{canViewSubmissions ? <th>Bài làm</th> : null}{canEditRoster ? <th className="cand-col-actions">Thao tác</th> : null}</tr></thead><tbody>{visibleCandidates.map((candidate, index) => {
                     const linkedStudent = candidate.studentId ? studentById.get(candidate.studentId) : undefined;
                     const attendance = candidate.attendanceStatus ?? 'PENDING';
                     const avatarTone = ['green', 'blue', 'amber', 'plum'][[...candidate.fullName].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4];
@@ -1264,7 +1365,7 @@ export default function AdminDashboard() {
                         </div>
                         {candidate.attendanceUpdatedAt ? <small className="cand-updated">Cập nhật {dateLabel(candidate.attendanceUpdatedAt)}</small> : null}
                       </div></td>
-                      {canOperateExams(user.role) ? <td><button className="cand-answer" type="button" onClick={() => setAnswerCandidate({ sessionId: selected.id, candidateId: candidate.id, name: candidate.fullName })}><LuClipboardList aria-hidden="true" />Xem đáp án</button></td> : null}
+                      {canViewSubmissions ? <td><button className="cand-answer" type="button" onClick={() => setAnswerCandidate({ sessionId: selected.id, candidateId: candidate.id, name: candidate.fullName })}><LuClipboardList aria-hidden="true" />Xem đáp án</button></td> : null}
                       {canEditRoster ? <td className="cand-actions"><button className="cand-remove" type="button" disabled={busy} aria-label={`Xóa ${candidate.fullName} khỏi ca thi`} title="Xóa khỏi ca thi" onClick={() => void removeCandidate(candidate.id)}><LuTrash2 aria-hidden="true" /></button></td> : null}
                     </tr>;
                   })}</tbody></table></div> : <div className="cand-empty"><LuSearch aria-hidden="true" /><strong>Không tìm thấy thí sinh phù hợp</strong><span>Thử tìm bằng tên hoặc mã sinh viên khác, hoặc đổi bộ lọc điểm danh.</span>{candidateSearch || candidateStatusFilter !== 'all' ? <button className="button secondary compact" type="button" onClick={() => { setCandidateSearch(''); setCandidateStatusFilter('all'); setCandidatePage(1); }}><LuX aria-hidden="true" />Xóa bộ lọc</button> : null}</div>}
@@ -1274,14 +1375,15 @@ export default function AdminDashboard() {
                     <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(candidatePageSize)} onChange={(value) => { setCandidatePageSize(Number(value)); setCandidatePage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
                   </div> : null}</> : <div className="cand-empty"><LuUsers aria-hidden="true" /><strong>Chưa có thí sinh trong ca này</strong><span>{canEditRoster ? 'Chọn sinh viên ở phía trên để bắt đầu thêm vào danh sách.' : 'Danh sách dự thi sẽ hiển thị tại đây khi được thêm vào ca.'}</span></div>}
                   </div>
+                  </>}
                   </section> : null}
                   {detailTab === 'proctors' ? <section className="participant-section proctor-section">
                     <div className="roster-head participant-head"><div className="participant-heading"><span className="participant-icon proctor"><LuUserCheck aria-hidden="true" /></span><div><h3>Giám thị</h3><span>Nhân sự được phân công vào ca</span></div></div><span className="participant-count">{selected.proctors.length} giám thị</span></div>
-                    {canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') && availableProctors.length ? <form className="inline-form assign-form" onSubmit={(event) => void assignProctor(event)}><DropdownSelect className="assign-form-dropdown" name="userId" required value={assignedProctorId} onChange={setAssignedProctorId} options={availableProctors.map((proctor) => ({ value: proctor.id, label: proctor.fullName, secondaryLabel: proctor.email, searchText: `${proctor.fullName} ${proctor.email}` }))} placeholder="Chọn giám thị" ariaLabel="Chọn giám thị" searchable searchPlaceholder="Tìm giám thị..." /><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Phân công</button></form> : null}
-                    {selected.proctors.length ? <div className="proctor-list">{selected.proctors.map((proctor) => <div className="proctor-chip" key={proctor.id}><span className="avatar small">{proctor.fullName.slice(0, 1)}</span><span><strong>{proctor.fullName}</strong><small>{proctor.email}</small></span>{canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <button className="remove-assignment" type="button" aria-label={`Bỏ phân công ${proctor.fullName}`} onClick={() => void removeProctor(proctor.id)}><LuX aria-hidden="true" /></button> : null}</div>)}</div> : <div className="participant-empty"><LuUserCheck aria-hidden="true" /><span>Chưa phân công giám thị</span><small>Giám thị được phân công sẽ hiển thị tại đây.</small></div>}
+                    {canOperateExams(user.role) && ['DRAFT', 'SCHEDULED', 'COMPLETED'].includes(selected.status) && availableProctors.length ? <form className="inline-form assign-form" onSubmit={(event) => void assignProctor(event)}><DropdownSelect className="assign-form-dropdown" name="userId" required value={assignedProctorId} onChange={setAssignedProctorId} options={availableProctors.map((proctor) => ({ value: proctor.id, label: proctor.fullName, secondaryLabel: proctor.email, searchText: `${proctor.fullName} ${proctor.email}` }))} placeholder="Chọn giám thị" ariaLabel="Chọn giám thị" searchable searchPlaceholder="Tìm giám thị..." /><button className="button secondary" disabled={busy}><LuPlus aria-hidden="true" />Phân công</button><span className="assign-hint">Chỉ giám thị đang hoạt động và chưa có trong ca mới hiển thị.</span></form> : null}
+                    {selected.proctors.length ? <div className="proctor-list">{selected.proctors.map((proctor) => <div className="proctor-chip" key={proctor.id}><span className="avatar small">{proctor.fullName.slice(0, 1)}</span><span><strong>{proctor.fullName}</strong><small>{proctor.email}</small></span>{canOperateExams(user.role) && ['DRAFT', 'SCHEDULED', 'COMPLETED'].includes(selected.status) ? <button className="remove-assignment" type="button" aria-label={`Bỏ phân công ${proctor.fullName}`} onClick={() => void removeProctor(proctor.id)}><LuX aria-hidden="true" /></button> : null}</div>)}</div> : <div className="participant-empty"><LuUserCheck aria-hidden="true" /><span>Chưa phân công giám thị</span><small>Giám thị được phân công sẽ hiển thị tại đây.</small></div>}
                   </section> : null}
                   </div> : null}
-                  {detailTab === 'progress' ? <section id="detail-panel-progress" className="progress-monitor" role="tabpanel" aria-labelledby="detail-tab-progress">
+                  {detailTab === 'progress' && !isProctor ? <section id="detail-panel-progress" className="progress-monitor" role="tabpanel" aria-labelledby="detail-tab-progress">
                     <div className="progress-monitor-head">
                       <div><h3>Tiến độ sinh viên</h3><p>{selected.status === 'IN_PROGRESS' ? 'Trạng thái bài thi được cập nhật trực tiếp khi có thay đổi.' : 'Trạng thái sinh viên được lưu từ lần cập nhật gần nhất của ca thi.'}</p></div>
                       <div className="progress-monitor-tools"><span className={`progress-connection ${progressConnection}`}><i aria-hidden="true" />{selected.status === 'IN_PROGRESS' ? progressConnection === 'live' ? `Trực tiếp · ${candidateProgress?.sessionId === selected.id ? dateLabel(candidateProgress.refreshedAt) : 'đang tải...'}` : progressConnection === 'reconnecting' ? 'Đang kết nối lại...' : progressConnection === 'disconnected' ? 'Mất kết nối' : 'Đang kết nối...' : candidateProgress?.sessionId === selected.id ? `Dữ liệu · ${dateLabel(candidateProgress.refreshedAt)}` : 'Đang tải dữ liệu...'}</span><button className="button secondary" type="button" onClick={() => setProgressRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />{selected.status === 'IN_PROGRESS' ? 'Kết nối lại' : 'Làm mới'}</button></div>
@@ -1563,7 +1665,7 @@ export default function AdminDashboard() {
         </div> : null}
         {lockDialog && selected ? <LockCandidateModal candidate={lockDialog.candidate} mode={lockDialog.mode} onClose={closeLockDialog} onSubmit={submitCandidateLock} /> : null}
       </section>
-      {answerCandidate && canOperateExams(user.role) ? <SubmissionLibrary sessions={[]} candidateView={answerCandidate} onClose={() => setAnswerCandidate(null)} /> : null}
+      {answerCandidate && canViewSubmissions ? <SubmissionLibrary sessions={[]} candidateView={answerCandidate} onClose={() => setAnswerCandidate(null)} /> : null}
     </main>
   );
 }
