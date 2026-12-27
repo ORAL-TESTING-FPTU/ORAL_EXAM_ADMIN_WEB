@@ -272,14 +272,14 @@ export default function SubmissionLibrary({ sessions, candidateView, onClose }: 
         <label className="activity-search"><LuSearch aria-hidden="true" /><input value={searchInput} onChange={(event) => { setSearchInput(event.target.value); setPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc ca thi" aria-label="Tìm bài làm" /></label>
         <DropdownSelect portal ariaLabel="Lọc trạng thái nộp" value={submissionStatus} onChange={(value) => { setSubmissionStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái nộp' }, ...Object.entries(submissionLabels).filter(([value]) => value !== 'OPEN').map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái nộp" />
         <DropdownSelect portal ariaLabel="Lọc theo ca thi" value={sessionId} onChange={(value) => { setSessionId(value); setPage(1); }} options={sessionOptions} placeholder="Tất cả ca thi" searchable searchPlaceholder="Tìm mã ca..." />
-        <button className="button secondary activity-refresh" type="button" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button>
+        <button className="button secondary activity-refresh" type="button" aria-label="Làm mới danh sách" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}><LuRefreshCw aria-hidden="true" /><span className="activity-refresh-label">Làm mới</span></button>
       </section>
       {loading && !rows.length ? <div className="activity-empty">Đang tải danh sách bài làm…</div> : rows.length ? <>
         <DataTable ariaLabel="Danh sách bài làm"><thead><tr><th>Thí sinh</th><th>Ca thi / mã đề</th><th>Đã trả lời</th><th>Trạng thái nộp</th><th /></tr></thead><tbody>
           {rows.map((row) => <tr key={row.id}>
-            <td><div className="submission-student"><strong>{row.fullName}</strong><span>{row.studentUsername ?? row.candidateRef}{row.studentUsername && row.studentUsername !== row.candidateRef ? ` · ${row.candidateRef}` : ''}</span></div></td>
-            <td><div className="submission-session"><strong>{row.sessionCode} · {row.sessionName}</strong><span>{row.sessionSubject}{row.examCode ? ` · ${row.examCode}` : ''}</span></div></td>
-            <td><span className="submission-answer-count">{row.answeredCount} câu <small>({row.writtenCount} viết · {row.audioCount} nói)</small></span></td>
+            <td><div className="submission-student"><span className="avatar submission-card-avatar" aria-hidden="true">{initials(row.fullName)}</span><strong>{row.fullName}</strong><span>{row.studentUsername ?? row.candidateRef}{row.studentUsername && row.studentUsername !== row.candidateRef ? ` · ${row.candidateRef}` : ''}</span></div></td>
+            <td data-label="Ca thi / mã đề"><div className="submission-session"><strong>{row.sessionCode} · {row.sessionName}</strong><span>{row.sessionSubject}{row.examCode ? ` · ${row.examCode}` : ''}</span></div></td>
+            <td data-label="Đã trả lời"><span className="submission-answer-count">{row.answeredCount} câu <small>({row.writtenCount} viết · {row.audioCount} nói)</small></span></td>
             <td><span className={`submission-state ${row.submissionStatus.toLowerCase()}`}>{submissionLabels[row.submissionStatus] ?? row.submissionStatus}</span></td>
              <td><button className="button secondary submission-open" type="button" onClick={() => setSelectedId(row.id)}><LuClipboardList aria-hidden="true" />Xem bài làm</button></td>
           </tr>)}

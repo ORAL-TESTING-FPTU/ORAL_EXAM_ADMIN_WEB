@@ -1,4 +1,5 @@
-import { Fragment, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { LuArrowDownAZ, LuArrowUpAZ, LuArrowUpDown, LuEye, LuEyeOff, LuPencil, LuPlus, LuSearch, LuShieldCheck, LuTriangleAlert, LuUserRoundPlus, LuUsers, LuX } from 'react-icons/lu';
 import DataTable from '@/components/DataTable';
 import DropdownSelect from '@/components/DropdownSelect';
@@ -48,6 +49,13 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
   const [editPasswordVisible, setEditPasswordVisible] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!createOpen && !editingId) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [createOpen, editingId]);
+
   const activeCount = students.filter((student) => student.isActive).length;
   const inactiveCount = students.length - activeCount;
   const filterCounts: Record<StatusFilter, number> = { all: students.length, active: activeCount, inactive: inactiveCount };
@@ -66,6 +74,15 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
   const currentPage = Math.min(page, pageCount);
   const visibleStudents = sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const filtersActive = Boolean(term) || statusFilter !== 'all';
+
+  useEffect(() => {
+    if (!createOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    function onKeyDown(event: globalThis.KeyboardEvent) { if (event.key === 'Escape' && !busy) closeCreate(); }
+    window.addEventListener('keydown', onKeyDown);
+    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener('keydown', onKeyDown); };
+  }, [createOpen, busy]);
 
   function openCreate() {
     setEditingId(null);
@@ -141,43 +158,75 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
           <h1>Sinh viên</h1>
           <p className="muted">Quản lý tài khoản dự thi.</p>
         </div>
-        <div className="heading-actions">
-          <button className="button primary" type="button" title="Cấp tài khoản sinh viên" aria-expanded={createOpen} onClick={openCreate}>
-            <LuUserRoundPlus aria-hidden="true" />Cấp tài khoản
-          </button>
-        </div>
       </section>
 
-      {createOpen ? (
-        <section className="panel create-panel student-create-panel" aria-label="Cấp tài khoản sinh viên">
-          <div className="panel-title student-create-title">
-            <div>
-              <h2>Cấp tài khoản sinh viên</h2>
-              <p className="muted">Tài khoản dùng để đăng nhập và tham gia các ca thi nói.</p>
+      {createOpen ? createPortal(
+        <div className="create-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) closeCreate(); }}>
+          <section className="create-modal is-student" role="dialog" aria-modal="true" aria-labelledby="student-create-modal-title">
+            <header className="create-modal-head">
+              <div className="create-modal-heading"><p className="eyebrow">QUẢN TRỊ TÀI KHOẢN</p><h2 id="student-create-modal-title">Cấp tài khoản sinh viên</h2></div>
+              <button className="icon-button" type="button" aria-label="Đóng hộp thoại cấp tài khoản" disabled={busy} onClick={closeCreate}><LuX aria-hidden="true" /></button>
+            </header>
+            <div className="create-modal-body">
+              <form className="form-grid student-modal-form" onSubmit={(event) => void saveCreate(event)}>
+                <label>Tài khoản trường<input name="username" required maxLength={100} pattern="[^\s]+" placeholder="VD: sv240123" autoComplete="off" autoFocus /></label>
+                <label>Họ và tên<input name="fullName" required minLength={2} maxLength={160} placeholder="VD: Nguyễn Văn A" /></label>
+                <label>Email liên hệ <span className="field-optional">(tùy chọn)</span><input name="email" type="email" maxLength={254} placeholder="VD: sv240123@fpt.edu.vn" /></label>
+                <label>Mật khẩu
+                  <span className="student-password-field">
+                    <input name="password" type={createPasswordVisible ? 'text' : 'password'} required minLength={12} maxLength={256} autoComplete="new-password" placeholder="Ít nhất 12 ký tự" />
+                    <button className="student-password-toggle" type="button" aria-label={createPasswordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} onClick={() => setCreatePasswordVisible((visible) => !visible)}>
+                      {createPasswordVisible ? <LuEyeOff aria-hidden="true" /> : <LuEye aria-hidden="true" />}
+                    </button>
+                  </span>
+                </label>
+                <div className="student-form-footer">
+                  <p className="student-form-hint"><LuShieldCheck aria-hidden="true" />Mật khẩu ≥ 12 ký tự · sinh viên đăng nhập bằng tài khoản trường.</p>
+                  <div className="student-actions">
+                    <button className="button secondary" type="button" disabled={busy} onClick={closeCreate}>Hủy</button>
+                    <button className="button primary" disabled={busy}><LuPlus aria-hidden="true" />{busy ? 'Đang tạo…' : 'Tạo tài khoản'}</button>
+                  </div>
+                </div>
+              </form>
             </div>
-            <button className="icon-button student-create-close" type="button" aria-label="Đóng biểu mẫu" disabled={busy} onClick={closeCreate}><LuX aria-hidden="true" /></button>
-          </div>
-          <form className="form-grid student-form" onSubmit={(event) => void saveCreate(event)} onKeyDown={(event) => cancelOnEscape(event, closeCreate)}>
-            <label>Tài khoản trường<input name="username" required maxLength={100} pattern="[^\s]+" placeholder="VD: sv240123" autoComplete="off" autoFocus /></label>
-            <label>Họ và tên<input name="fullName" required minLength={2} maxLength={160} placeholder="VD: Nguyễn Văn A" /></label>
-            <label>Email liên hệ <span className="field-optional">(tùy chọn)</span><input name="email" type="email" maxLength={254} placeholder="VD: sv240123@fpt.edu.vn" /></label>
-            <label>Mật khẩu
-              <span className="student-password-field">
-                <input name="password" type={createPasswordVisible ? 'text' : 'password'} required minLength={12} maxLength={256} autoComplete="new-password" placeholder="Ít nhất 12 ký tự" />
-                <button className="student-password-toggle" type="button" aria-label={createPasswordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} onClick={() => setCreatePasswordVisible((visible) => !visible)}>
-                  {createPasswordVisible ? <LuEyeOff aria-hidden="true" /> : <LuEye aria-hidden="true" />}
-                </button>
-              </span>
-            </label>
-            <div className="student-form-footer">
-              <p className="student-form-hint"><LuShieldCheck aria-hidden="true" />Mật khẩu cần ít nhất 12 ký tự. Sinh viên đăng nhập bằng tài khoản trường.</p>
-              <div className="student-actions">
-                <button className="button secondary" type="button" disabled={busy} onClick={closeCreate}>Hủy</button>
-                <button className="button primary" disabled={busy}><LuPlus aria-hidden="true" />{busy ? 'Đang tạo…' : 'Tạo tài khoản'}</button>
-              </div>
+          </section>
+        </div>,
+        document.body,
+      ) : null}
+
+      {editingId && editingStudent ? createPortal(
+        <div className="create-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setEditingId(null); }}>
+          <section className="create-modal is-student" role="dialog" aria-modal="true" aria-labelledby="student-edit-modal-title">
+            <header className="create-modal-head">
+              <div className="create-modal-heading"><p className="eyebrow">QUẢN TRỊ TÀI KHOẢN</p><h2 id="student-edit-modal-title">Sửa tài khoản</h2></div>
+              <button className="icon-button" type="button" aria-label="Đóng hộp thoại sửa tài khoản" disabled={busy} onClick={() => setEditingId(null)}><LuX aria-hidden="true" /></button>
+            </header>
+            <div className="create-modal-body">
+              <form key={editingStudent.id} className="form-grid student-modal-form" aria-label={`Sửa tài khoản ${editingStudent.fullName}`} onSubmit={(event) => void saveEdit(event)} onKeyDown={(event) => cancelOnEscape(event, () => setEditingId(null))}>
+                <div className="student-edit-head"><LuPencil aria-hidden="true" /><strong>{editingStudent.fullName}</strong><small>{editingStudent.username ?? '—'}</small></div>
+                <label>Tài khoản trường<input name="username" required maxLength={100} pattern="[^\s]+" defaultValue={editingStudent.username ?? ''} placeholder="VD: sv240123" autoComplete="off" autoFocus /></label>
+                <label>Họ và tên<input name="fullName" required minLength={2} maxLength={160} defaultValue={editingStudent.fullName} placeholder="VD: Nguyễn Văn A" /></label>
+                <label>Email liên hệ <span className="field-optional">(tùy chọn)</span><input name="email" type="email" maxLength={254} defaultValue={editingStudent.email ?? ''} placeholder="VD: sv240123@fpt.edu.vn" /></label>
+                <label>Mật khẩu mới <span className="field-optional">(tùy chọn)</span>
+                  <span className="student-password-field">
+                    <input name="password" type={editPasswordVisible ? 'text' : 'password'} minLength={12} maxLength={256} autoComplete="new-password" placeholder="Để trống để giữ mật khẩu hiện tại" />
+                    <button className="student-password-toggle" type="button" aria-label={editPasswordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} onClick={() => setEditPasswordVisible((visible) => !visible)}>
+                      {editPasswordVisible ? <LuEyeOff aria-hidden="true" /> : <LuEye aria-hidden="true" />}
+                    </button>
+                  </span>
+                </label>
+                <div className="student-form-footer">
+                  <p className="student-form-hint"><LuShieldCheck aria-hidden="true" />Chỉ những trường thay đổi mới được gửi. Mật khẩu mới ≥ 12 ký tự.</p>
+                  <div className="student-actions">
+                    <button className="button secondary" type="button" disabled={busy} onClick={() => setEditingId(null)}>Hủy</button>
+                    <button className="button primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
+                  </div>
+                </div>
+              </form>
             </div>
-          </form>
-        </section>
+          </section>
+        </div>,
+        document.body,
       ) : null}
 
       <section className="panel directory-panel student-directory-panel">
@@ -186,14 +235,23 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
             <h2>Danh sách sinh viên</h2>
             <div className="student-filter" role="group" aria-label="Lọc theo trạng thái">
               {STATUS_FILTERS.map(({ value, label }) => (
-                <button key={value} type="button" className={statusFilter === value ? 'active' : ''} aria-pressed={statusFilter === value} onClick={() => { setStatusFilter(value); setPage(1); }}>
-                  {label}<span>{filterCounts[value].toLocaleString('vi-VN')}</span>
+                <button key={value} type="button" className={`student-filter-${value}${statusFilter === value ? ' active' : ''}${value === 'inactive' && !inactiveCount ? ' is-zero' : ''}`} aria-pressed={statusFilter === value} onClick={() => { setStatusFilter(value); setPage(1); }}>
+                  <i aria-hidden="true" />
+                  <span>{label}</span>
+                  <strong>{filterCounts[value].toLocaleString('vi-VN')}</strong>
                 </button>
               ))}
             </div>
           </div>
           <div className="student-directory-tools">
+            <button className="student-sort student-sort-mobile" type="button" aria-label="Sắp xếp theo tên" title="Sắp xếp theo tên" onClick={() => { setNameSort((sort) => sort === 'none' ? 'asc' : sort === 'asc' ? 'desc' : 'none'); setPage(1); }}>
+              {nameSort === 'asc' ? <LuArrowUpAZ aria-hidden="true" /> : nameSort === 'desc' ? <LuArrowDownAZ aria-hidden="true" /> : <LuArrowUpDown aria-hidden="true" />}
+              Tên
+            </button>
             <label className="student-search"><LuSearch aria-hidden="true" /><input type="search" aria-label="Tìm sinh viên" placeholder="Tìm tên, tài khoản hoặc email" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
+            <button className="button primary student-create-button" type="button" title="Cấp tài khoản sinh viên" aria-haspopup="dialog" aria-expanded={createOpen} onClick={openCreate}>
+              <LuUserRoundPlus aria-hidden="true" />Cấp tài khoản
+            </button>
           </div>
         </div>
         {sorted.length ? (
@@ -214,7 +272,7 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
             <tbody>
               {visibleStudents.map((student) => (
                 <Fragment key={student.id}>
-                  <tr className={editingId === student.id || confirmingId === student.id ? 'is-expanded' : undefined}>
+                  <tr className={confirmingId === student.id ? 'is-expanded' : undefined}>
                     <td>
                       <div className="student-person">
                         <span className={`avatar${student.isActive ? '' : ' is-inactive'}`} aria-hidden="true">{student.fullName.slice(0, 1)}</span>
@@ -224,52 +282,25 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
                         </span>
                       </div>
                     </td>
-                    <td className="student-table-email">{student.email || '—'}</td>
+                    <td className="student-table-email" data-label="Email">{student.email || '—'}</td>
                     <td><span className={`student-status ${student.isActive ? 'is-active' : 'is-inactive'}`}><i aria-hidden="true" />{student.isActive ? 'Hoạt động' : 'Đã vô hiệu hóa'}</span></td>
                     <td>
                       <div className="student-table-actions">
-                        <button className="button secondary compact" type="button" title="Sửa tài khoản" aria-expanded={editingId === student.id} disabled={busy} onClick={() => { setConfirmingId(null); setEditPasswordVisible(false); setEditingId(editingId === student.id ? null : student.id); }}>
+                        <button className="button secondary compact student-action-edit" type="button" title="Sửa tài khoản" aria-expanded={editingId === student.id} disabled={busy} onClick={() => { setConfirmingId(null); setEditPasswordVisible(false); setEditingId(editingId === student.id ? null : student.id); }}>
                           Sửa
                         </button>
                         {student.isActive ? (
-                          <button className="button secondary compact" type="button" title="Vô hiệu hóa tài khoản" aria-expanded={confirmingId === student.id} disabled={busy} onClick={() => { setEditingId(null); setConfirmingId(confirmingId === student.id ? null : student.id); }}>
+                          <button className="button secondary compact student-action-danger" type="button" title="Vô hiệu hóa tài khoản" aria-expanded={confirmingId === student.id} disabled={busy} onClick={() => { setEditingId(null); setConfirmingId(confirmingId === student.id ? null : student.id); }}>
                             Vô hiệu
                           </button>
                         ) : (
-                          <button className="button secondary compact" type="button" title="Kích hoạt lại tài khoản" disabled={busy} onClick={() => void onSetActive(student, true)}>
+                          <button className="button secondary compact student-action-success" type="button" title="Kích hoạt lại tài khoản" disabled={busy} onClick={() => void onSetActive(student, true)}>
                             Kích hoạt
                           </button>
                         )}
                       </div>
                     </td>
                   </tr>
-                  {editingId === student.id && editingStudent ? (
-                    <tr className="student-row-expansion">
-                      <td colSpan={4}>
-                        <form key={editingStudent.id} className="form-grid student-edit-form" aria-label={`Sửa tài khoản ${editingStudent.fullName}`} onSubmit={(event) => void saveEdit(event)} onKeyDown={(event) => cancelOnEscape(event, () => setEditingId(null))}>
-                          <div className="student-edit-head"><LuPencil aria-hidden="true" /><strong>Sửa tài khoản · {editingStudent.fullName}</strong></div>
-                          <label>Tài khoản trường<input name="username" required maxLength={100} pattern="[^\s]+" defaultValue={editingStudent.username ?? ''} placeholder="VD: sv240123" autoComplete="off" autoFocus /></label>
-                          <label>Họ và tên<input name="fullName" required minLength={2} maxLength={160} defaultValue={editingStudent.fullName} placeholder="VD: Nguyễn Văn A" /></label>
-                          <label>Email liên hệ <span className="field-optional">(tùy chọn)</span><input name="email" type="email" maxLength={254} defaultValue={editingStudent.email ?? ''} placeholder="VD: sv240123@fpt.edu.vn" /></label>
-                          <label>Mật khẩu mới <span className="field-optional">(tùy chọn)</span>
-                            <span className="student-password-field">
-                              <input name="password" type={editPasswordVisible ? 'text' : 'password'} minLength={12} maxLength={256} autoComplete="new-password" placeholder="Để trống để giữ mật khẩu hiện tại" />
-                              <button className="student-password-toggle" type="button" aria-label={editPasswordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} onClick={() => setEditPasswordVisible((visible) => !visible)}>
-                                {editPasswordVisible ? <LuEyeOff aria-hidden="true" /> : <LuEye aria-hidden="true" />}
-                              </button>
-                            </span>
-                          </label>
-                          <div className="student-form-footer">
-                            <p className="student-form-hint"><LuShieldCheck aria-hidden="true" />Chỉ những trường thay đổi mới được gửi. Mật khẩu mới cần ít nhất 12 ký tự.</p>
-                            <div className="student-actions">
-                              <button className="button secondary" type="button" disabled={busy} onClick={() => setEditingId(null)}>Hủy</button>
-                              <button className="button primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
-                            </div>
-                          </div>
-                        </form>
-                      </td>
-                    </tr>
-                  ) : null}
                   {confirmingId === student.id && confirmingStudent ? (
                     <tr className="student-row-expansion">
                       <td colSpan={4}>

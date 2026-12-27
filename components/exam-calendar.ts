@@ -70,15 +70,21 @@ export async function calendarRequest<T>(path: string, init?: RequestInit): Prom
       WAVE_CODE_ALREADY_EXISTS: 'Mã đợt đã tồn tại trong kỳ.',
       TERM_IN_USE: 'Kỳ đang có ca thi nên không thể xóa.',
       WAVE_IN_USE: 'Đợt đang có ca thi nên không thể xóa.',
+      TERM_WINDOW_CONFLICTS_WITH_SESSIONS: 'Khung kỳ mới sẽ làm ca nháp, đã lên lịch hoặc đang thi nằm ngoài kỳ.',
+      WAVE_WINDOW_CONFLICTS_WITH_SESSIONS: 'Khung đợt mới sẽ làm ca nháp, đã lên lịch hoặc đang thi nằm ngoài đợt.',
       TERM_NOT_FOUND: 'Không tìm thấy kỳ học.',
       WAVE_NOT_FOUND: 'Không tìm thấy đợt thi.',
       TERM_WAVE_MISMATCH: 'Đợt thi không thuộc kỳ đã chọn.',
+      SESSION_OR_EXAM_CODE_ALREADY_EXISTS: 'Session code or exam code is already in use.',
+      INVALID_EXAM_CODE_FORMAT: 'Use TERM_WAVE_YYYYDDMM, with _001 for another session on the same day.',
+      EXAM_CODE_PLACEMENT_MISMATCH: 'Exam code must start with the selected term and wave codes.',
+      EXAM_CODE_DATE_MISMATCH: 'The date in the exam code must match the session date.',
       SESSION_CODE_ALREADY_EXISTS: 'Mã ca bị trùng với ca hiện có.',
       INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ.',
       FORBIDDEN: 'Chỉ Hội đồng thi hoặc Quản trị viên được thao tác.',
     };
     const base = messages[code] ?? `Thao tác thất bại (HTTP ${response.status}).`;
-    const conflicts = Array.isArray(body?.codes) ? ` (${body.codes.join(', ')})` : '';
+    const conflicts = Array.isArray(body?.codes) ? ` (${body.codes.join(', ')})` : Array.isArray(body?.sessions) ? ` (${body.sessions.map((session: { code?: string }) => session.code).filter(Boolean).join(', ')})` : '';
     throw new Error(base + conflicts);
   }
   return body as T;
