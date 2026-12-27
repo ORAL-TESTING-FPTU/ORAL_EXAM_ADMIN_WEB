@@ -1,0 +1,211 @@
+Table exam_term {
+  id uuid [pk]
+  code varchar [not null, unique]
+}
+
+Table exam_wave {
+  id uuid [pk]
+  term_id uuid [not null]
+  code varchar [not null]
+  starts_on date [not null]
+  ends_on date [not null]
+
+  indexes {
+    (term_id, code) [unique]
+  }
+}
+
+Table exam_slot {
+  id uuid [pk]
+  wave_id uuid [not null]
+  slot_no integer [not null]
+  starts_at timestamp [not null]
+  ends_at timestamp [not null]
+
+  indexes {
+    (wave_id, slot_no) [unique]
+  }
+}
+
+Table subject {
+  id uuid [pk]
+  code varchar [not null, unique]
+  name varchar [not null]
+}
+
+Table wave_subject {
+  id uuid [pk]
+  wave_id uuid [not null]
+  subject_id uuid [not null]
+
+  indexes {
+    (wave_id, subject_id) [unique]
+  }
+}
+
+Table student {
+  id uuid [pk]
+  student_code varchar [not null, unique]
+  full_name varchar [not null]
+}
+
+Table wave_student {
+  id uuid [pk]
+  wave_id uuid [not null]
+  student_id uuid [not null]
+  added_at timestamp [not null]
+
+  indexes {
+    (wave_id, student_id) [unique]
+  }
+}
+
+Table room {
+  id uuid [pk]
+  code varchar [not null, unique]
+  capacity integer [not null]
+}
+
+Table wave_room {
+  id uuid [pk]
+  wave_id uuid [not null]
+  room_id uuid [not null]
+  assigned_at timestamp [not null]
+
+  indexes {
+    (wave_id, room_id) [unique]
+    (id, room_id) [unique]
+  }
+
+  Note: 'Phòng phải được đăng ký trong đợt trước khi tạo phiên thi.'
+}
+
+Table proctor {
+  id uuid [pk]
+  full_name varchar [not null]
+}
+
+Table slot_proctor {
+  id uuid [pk]
+  slot_id uuid [not null]
+  proctor_id uuid [not null]
+  registered_at timestamp [not null]
+
+  indexes {
+    (slot_id, proctor_id) [unique]
+  }
+
+  Note: 'Giám thị phải đăng ký ca trước khi được phân công vào phiên thi.'
+}
+
+Table exam_session {
+  id uuid [pk]
+  slot_id uuid [not null]
+  wave_subject_id uuid [not null]
+  wave_room_id uuid [not null]
+  room_id uuid [not null]
+  code varchar [not null, unique]
+  status varchar [not null]
+  exam_form_ref varchar
+  exam_revision_no integer
+
+  indexes {
+    (slot_id, room_id) [unique]
+  }
+
+  Note: 'Mỗi phiên thuộc một ca, một môn và một phòng thi cụ thể. Phòng phải được đăng ký trong cùng đợt thi.'
+}
+
+Table session_proctor {
+  session_id uuid [not null]
+  slot_proctor_id uuid [not null]
+  assigned_at timestamp [not null]
+
+  indexes {
+    (session_id, slot_proctor_id) [pk]
+  }
+
+  Note: 'Chỉ được phân công giám thị đã đăng ký đúng ca của phiên thi.'
+}
+
+Table session_candidate {
+  id uuid [pk]
+  session_id uuid [not null]
+  wave_student_id uuid [not null]
+  attendance_status varchar [not null]
+  participation_status varchar [not null]
+
+  indexes {
+    (session_id, wave_student_id) [unique]
+  }
+}
+
+Table exam_attempt {
+  id uuid [pk]
+  session_candidate_id uuid [not null, unique]
+  final_submission_id uuid [unique]
+  started_at timestamp
+  finalized_at timestamp
+
+  indexes {
+    (id, final_submission_id) [unique]
+  }
+
+  Note: 'Mỗi thí sinh trong một phiên có tối đa một bài thi. Bài nộp cuối phải thuộc chính bài thi đó.'
+}
+
+Table submission {
+  id uuid [pk]
+  attempt_id uuid [not null]
+  sequence_no integer [not null]
+  received_at timestamp [not null]
+  status varchar [not null]
+
+  indexes {
+    (attempt_id, sequence_no) [unique]
+    (attempt_id, id) [unique]
+  }
+}
+
+Table submission_file {
+  id uuid [pk]
+  submission_id uuid [not null]
+  storage_key varchar [not null]
+  question_ref varchar
+
+  Note: 'Một lần nộp có thể chứa nhiều file audio tương ứng với các câu hỏi.'
+}
+
+Table candidate_activity {
+  id uuid [pk]
+  session_candidate_id uuid [not null]
+  event_type varchar [not null]
+  occurred_at timestamp [not null]
+  details json
+
+  Note: 'Ghi nhận LOGIN, LOGOUT, CHEAT_FLAGGED và các sự kiện trong phiên thi.'
+}
+
+Ref: exam_term.id < exam_wave.term_id
+Ref: exam_wave.id < exam_slot.wave_id
+Ref: exam_wave.id < wave_subject.wave_id
+Ref: subject.id < wave_subject.subject_id
+Ref: exam_wave.id < wave_student.wave_id
+Ref: student.id < wave_student.student_id
+Ref: exam_wave.id < wave_room.wave_id
+Ref: room.id < wave_room.room_id
+Ref: exam_slot.id < slot_proctor.slot_id
+Ref: proctor.id < slot_proctor.proctor_id
+Ref: exam_slot.id < exam_session.slot_id
+Ref: wave_subject.id < exam_session.wave_subject_id
+Ref: room.id < exam_session.room_id
+Ref: wave_room.(id, room_id) < exam_session.(wave_room_id, room_id)
+Ref: exam_session.id < session_proctor.session_id
+Ref: slot_proctor.id < session_proctor.slot_proctor_id
+Ref: exam_session.id < session_candidate.session_id
+Ref: wave_student.id < session_candidate.wave_student_id
+Ref: session_candidate.id - exam_attempt.session_candidate_id
+Ref: session_candidate.id < candidate_activity.session_candidate_id
+Ref: exam_attempt.id < submission.attempt_id
+Ref: submission.(attempt_id, id) - exam_attempt.(id, final_submission_id)
+Ref: submission.id < submission_file.submission_id
