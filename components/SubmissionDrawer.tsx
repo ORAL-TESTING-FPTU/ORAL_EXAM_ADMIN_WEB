@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LuCheck, LuCopy, LuDownload, LuHeadphones, LuMic, LuMinus, LuPenLine, LuX } from 'react-icons/lu';
 import { plainText } from '@/utils/plainText';
+import CandidateAttemptMonitor from './CandidateAttemptMonitor';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 
@@ -64,7 +65,7 @@ function initials(name: string) {
   return (first + last).toLocaleUpperCase('vi');
 }
 
-export default function SubmissionDrawer({ submissionId, onClose }: { submissionId: string; onClose: () => void }) {
+export default function SubmissionDrawer({ submissionId, canManageParticipation, onClose }: { submissionId: string; canManageParticipation?: boolean; onClose: () => void }) {
   const [detail, setDetail] = useState<SubmissionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState('');
@@ -178,7 +179,10 @@ export default function SubmissionDrawer({ submissionId, onClose }: { submission
           </div>
           {detail.submission.status === 'OPEN' ? <small className="submission-live-note"><i aria-hidden="true" />Tự cập nhật mỗi 5 giây</small> : null}
         </div>
-        <div className="submission-question-list">{detail.exam.parts.map((part, partIndex) => {
+        <div className="submission-question-list">
+          <CandidateAttemptMonitor sessionId={detail.submission.session.id} sessionCandidateId={detail.submission.candidate.id}
+            canManageParticipation={canManageParticipation} />
+          {detail.exam.parts.map((part, partIndex) => {
           const partQuestions = part.sections.reduce((count, section) => count + section.items.length, 0);
           return <section className="submission-part" key={`${part.title}-${partIndex}`}>
             <header><span className="submission-part-no">{String(partIndex + 1).padStart(2, '0')}</span><h3>{part.title}</h3><span className="submission-part-count">{partQuestions} câu</span></header>
