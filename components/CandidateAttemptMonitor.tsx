@@ -1,7 +1,13 @@
 'use client';
 
 import { type FormEvent, useEffect, useState } from 'react';
-import { LuHeadphones, LuRefreshCw } from 'react-icons/lu';
+import { LuActivity, LuClock3, LuHeadphones, LuHistory, LuRefreshCw, LuShieldAlert } from 'react-icons/lu';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from './ui/accordion';
+import { Alert, AlertDescription } from './ui/alert';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+import { Textarea } from './ui/textarea';
 import styles from './CandidateAttemptMonitor.module.css';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
@@ -34,7 +40,6 @@ type AttemptMonitor = {
   startedAt: string | null;
   finalSubmissionId: string | null;
   finalizedAt: string | null;
-  finalReceivedAt: string | null;
   sessionStatus: string;
   deadlineAt: string | null;
   deadlineExpired: boolean;
@@ -55,7 +60,8 @@ export type CandidateAttemptMonitorProps = {
   sessionId: string;
   sessionCandidateId: string;
   canManageParticipation?: boolean;
-  onParticipationChange?: () => void;
+  answerDetail?: { startedAt: string; receiptId: string | null; submittedAt: string };
+  onRefresh?: () => void;
 };
 
 const participationErrors: Record<string, string> = {
@@ -81,15 +87,15 @@ function Recording({ file }: { file: File }) {
   const label = questionLabel(file);
   return <li className={styles.file}>
     <div><strong>{label}</strong>
-      {file.contentPath ? <button type="button" className={styles.action} aria-expanded={playing} onClick={() => {
+      {file.contentPath ? <Button type="button" variant="secondary" size="sm" aria-expanded={playing} onClick={() => {
         setPlaying((value) => !value);
         setFailed(false);
-      }}><LuHeadphones aria-hidden="true" />{playing ? 'Ẩn trình phát' : 'Mở bản ghi'}</button>
+      }}><LuHeadphones aria-hidden="true" />{playing ? 'Ẩn trình phát' : 'Nghe'}</Button>
         : <span>{file.status === 'MISSING' || file.status === 'EXPIRED' ? 'Không tìm thấy bản ghi' : 'Bản ghi chưa thể phát'}</span>}
     </div>
     {playing && file.contentPath ? <audio controls preload="metadata" aria-label={`Bản ghi ${label}`}
       src={`${API}${file.contentPath}`} onError={() => setFailed(true)} /> : null}
-    {failed ? <p role="alert">Không phát được bản ghi. Mở lại trình phát để thử lại.</p> : null}
+    {failed ? <Alert variant="destructive"><AlertDescription>Không phát được bản ghi. Mở lại trình phát để thử lại.</AlertDescription></Alert> : null}
   </li>;
 }
 
@@ -97,7 +103,7 @@ export default function CandidateAttemptMonitor(props: CandidateAttemptMonitorPr
   return <Monitor key={`${props.sessionId}/${props.sessionCandidateId}`} {...props} />;
 }
 
-function Monitor({ sessionId, sessionCandidateId, canManageParticipation, onParticipationChange }: CandidateAttemptMonitorProps) {
+function Monitor({ sessionId, sessionCandidateId, canManageParticipation, answerDetail, onRefresh }: CandidateAttemptMonitorProps) {
   const [monitor, setMonitor] = useState<AttemptMonitor | null>(null);
   const [request, setRequest] = useState<{ before: string | null }>({ before: null });
   const [busy, setBusy] = useState(true);
@@ -164,7 +170,7 @@ function Monitor({ sessionId, sessionCandidateId, canManageParticipation, onPart
       }
       setAction(null);
       load();
-      onParticipationChange?.();
+      onRefresh?.();
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Không cập nhật được lượt dự thi.');
     } finally {
@@ -172,79 +178,87 @@ function Monitor({ sessionId, sessionCandidateId, canManageParticipation, onPart
     }
   }
 
-  const final = monitor?.submissions.find((submission) => submission.id === monitor.finalSubmissionId);
-  let participationLabel = monitor ? participationLabels[monitor.participationStatus] ?? monitor.participationStatus : '';
+  const startedAt = monitor?.startedAt ?? answerDetail?.startedAt;
+  const finalizedAt = monitor?.finalizedAt ?? (answerDetail?.receiptId ? answerDetail.submittedAt : null);
+  let participationLabel = monitor && (!answerDetail || ['ABSENT', 'CANCELLED', 'NOT_SUBMITTED'].includes(monitor.participationStatus))
+    ? participationLabels[monitor.participationStatus] : '';
   if (monitor?.participationStatus === 'IN_PROGRESS') {
     if (monitor.sessionStatus === 'COMPLETED') participationLabel = 'Ca đã đóng, chờ xử lý lượt';
     else if (monitor.deadlineExpired) participationLabel = 'Hết hạn nộp, chờ xử lý lượt';
   }
   return <section className={styles.monitor} aria-label="Theo dõi lượt dự thi" aria-busy={busy}>
     <header className={styles.header}>
-      <div><h3>Lượt dự thi</h3>{monitor ? <p>{participationLabel}</p> : null}</div>
-      <button className={styles.action} type="button" disabled={busy} onClick={() => load()}><LuRefreshCw aria-hidden="true" />Làm mới</button>
+      <div className={styles.headerTitle}><span className={styles.iconTile}><LuClock3 aria-hidden="true" /></span><h3>Lượt dự thi</h3></div>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { load(); onRefresh?.(); }}><LuRefreshCw aria-hidden="true" />Làm mới</Button>
     </header>
-    {error ? <p className={styles.error} role="alert">{error}</p> : null}
-    {busy && !monitor ? <p className={styles.empty} role="status">Đang tải lượt dự thi…</p> : null}
-    {monitor ? <>
-      <dl className={styles.summary}>
-        <div><dt>Bắt đầu</dt><dd>{monitor.startedAt ? dateLabel(monitor.startedAt) : 'Chưa bắt đầu'}</dd></div>
-        {monitor.deadlineAt ? <div><dt>Hạn nộp</dt><dd>{dateLabel(monitor.deadlineAt)}</dd></div> : null}
-        <div><dt>Bài cuối</dt><dd>{final ? `Lần nộp ${final.sequenceNo}` : 'Chưa chốt'}</dd></div>
-        {final ? <><div><dt>Tiếp nhận bài cuối</dt><dd>{dateLabel(monitor.finalReceivedAt)}</dd></div>
-          <div><dt>Chốt lúc</dt><dd>{dateLabel(monitor.finalizedAt)}</dd></div></> : null}
+    <div className={styles.overview}>
+      <dl className={styles.summary} aria-label="Các mốc dự thi">
+        {startedAt ? <div><dt>Bắt đầu</dt><dd>{dateLabel(startedAt)}</dd></div> : null}
+        {monitor?.deadlineAt ? <div><dt>Hạn nộp</dt><dd>{dateLabel(monitor.deadlineAt)}</dd></div> : null}
+        {finalizedAt ? <div><dt>Chốt lúc</dt><dd>{dateLabel(finalizedAt)}</dd></div> : null}
+        {participationLabel ? <div><dt>Trạng thái</dt><dd><Badge variant={monitor?.participationStatus === 'SUBMITTED' ? 'default' : 'secondary'}>{participationLabel}</Badge></dd></div> : null}
       </dl>
-      {canManageParticipation && (monitor.canExtend || monitor.canClose) ? <div className={styles.management}>
+      {busy && !monitor ? <span className={styles.loading} role="status">Đang tải lượt dự thi…</span> : null}
+      {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
+      {monitor && canManageParticipation && (monitor.canExtend || monitor.canClose) ? <div className={styles.management}>
         {action ? <form key={action} className={styles.form} onSubmit={(event) => void updateParticipation(event)}>
-          {action === 'extend' ? <label>Hạn nộp mới (giờ Việt Nam)<input name="deadline" type="datetime-local" required disabled={saving} /></label> : null}
+          {action === 'extend' ? <label>Hạn nộp mới (giờ Việt Nam)<Input name="deadline" type="datetime-local" required disabled={saving} /></label> : null}
           <label>{action === 'extend' ? 'Lý do gia hạn' : 'Lý do đóng lượt'}
-            <textarea name="reason" required minLength={5} maxLength={500} rows={2} disabled={saving} />
+            <Textarea name="reason" required minLength={5} maxLength={500} rows={2} disabled={saving} />
           </label>
-          {actionError ? <p className={styles.error} role="alert">{actionError}</p> : null}
+          {actionError ? <Alert variant="destructive"><AlertDescription>{actionError}</AlertDescription></Alert> : null}
           <div className={styles.manageActions}>
-            <button type="submit" className={styles.action} disabled={saving}>{action === 'extend' ? 'Xác nhận gia hạn' : 'Xác nhận đóng lượt'}</button>
-            <button type="button" className={styles.action} disabled={saving} onClick={() => { setAction(null); setActionError(''); }}>Hủy</button>
+            <Button type="submit" variant={action === 'extend' ? 'default' : 'destructive'} size="sm" disabled={saving}>{saving ? 'Đang lưu…' : action === 'extend' ? 'Xác nhận gia hạn' : 'Xác nhận đóng lượt'}</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setAction(null); setActionError(''); }}>Hủy</Button>
           </div>
         </form> : <div className={styles.manageActions}>
-          {monitor.canExtend ? <button type="button" className={styles.action} onClick={() => setAction('extend')}>Gia hạn nộp bài</button> : null}
-          {monitor.canClose ? <button type="button" className={styles.action} onClick={() => setAction('close')}>Đóng lượt chưa chốt</button> : null}
+          {monitor.canExtend ? <Button type="button" variant="secondary" size="sm" onClick={() => setAction('extend')}>Gia hạn nộp bài</Button> : null}
+          {monitor.canClose ? <Button type="button" variant="destructive" size="sm" onClick={() => setAction('close')}>Đóng lượt chưa chốt</Button> : null}
         </div>}
       </div> : null}
-      <div className={styles.columns}>
-        <section aria-label="Lịch sử nộp bài">
-          <h4>Lịch sử nộp</h4>
-          {monitor.submissions.length ? <ol className={styles.list}>{monitor.submissions.map((submission) => (
-            <li key={submission.id} className={submission.id === monitor.finalSubmissionId ? styles.final : undefined}>
-              <details open={submission.id === monitor.finalSubmissionId || undefined}>
-                <summary>
-                  <strong>Lần nộp {submission.sequenceNo}</strong>
-                  <span>{submission.id === monitor.finalSubmissionId ? 'Bài cuối' : submissionLabels[submission.status] ?? submission.status}</span>
-                  <small>{dateLabel(submission.receivedAt)}</small>
-                </summary>
+    </div>
+    {monitor ? <Accordion type="multiple" className={styles.sections}>
+      <AccordionItem value="history">
+        <AccordionTrigger className={styles.groupHeader}><LuHistory aria-hidden="true" /><span>Lịch sử nộp</span><Badge variant="outline" className={styles.count}>{monitor.submissions.length} lần</Badge></AccordionTrigger>
+        <AccordionContent>
+        {monitor.submissions.length ? <Accordion type="multiple">{monitor.submissions.map((submission) => {
+          const isFinal = submission.id === monitor.finalSubmissionId;
+          const showAnswers = !(isFinal && answerDetail?.receiptId);
+          const status = isFinal ? 'Bài cuối' : submissionLabels[submission.status] ?? submission.status;
+          const label = <><span>Lần nộp {submission.sequenceNo}</span><Badge variant={isFinal ? 'default' : submission.status === 'REJECTED' ? 'destructive' : 'secondary'}>{status}</Badge>
+            {submission.receivedAt && (!isFinal || Date.parse(submission.receivedAt) !== Date.parse(finalizedAt ?? '')) ?
+              <time dateTime={submission.receivedAt}>{dateLabel(submission.receivedAt)}</time> : null}</>;
+          return showAnswers ? <AccordionItem key={submission.id} value={submission.id}>
+                <AccordionTrigger className={styles.entry}>{label}</AccordionTrigger>
+                <AccordionContent>
                 {submission.files.length || submission.writtenAnswers.length ? <ul className={styles.files}>
                   {submission.files.map((file) => <Recording key={file.id} file={file} />)}
                   {submission.writtenAnswers.map((answer) => <li className={styles.file} key={answer.questionRef}>
                     <strong>{questionLabel(answer)}</strong><p className={styles.answer}>{answer.text}</p>
                   </li>)}
                 </ul> : <p className={styles.empty}>Lần nộp này chưa có câu trả lời được lưu.</p>}
-              </details>
-            </li>
-          ))}</ol> : <p className={styles.empty}>Chưa có lần nộp nào.</p>}
-        </section>
-        <section aria-label="Hoạt động dự thi">
-          <h4>Hoạt động</h4>
+                </AccordionContent>
+              </AccordionItem> : <div key={submission.id} className={`${styles.entry} ${styles.finalEntry}`}>{label}</div>;
+          })}</Accordion> : <p className={styles.empty}>Chưa có lần nộp nào.</p>}
+        </AccordionContent>
+      </AccordionItem>
+      <AccordionItem value="activity">
+          <AccordionTrigger className={styles.groupHeader}><LuActivity aria-hidden="true" /><span>Hoạt động</span></AccordionTrigger>
+          <AccordionContent>
           {monitor.activity.length ? <ol className={styles.list}>{monitor.activity.map((event) => {
             const { action, detail, partIndex, sectionIndex, questionIndex } = event.details;
             const location = [partIndex && `Phần ${partIndex}`, sectionIndex && `Mục ${sectionIndex}`, questionIndex && `Câu ${questionIndex}`].filter(Boolean).join(' · ');
             return <li key={event.id} className={`${styles.event} ${event.type === 'CHEAT_FLAGGED' ? styles.flagged : ''}`}>
+              <span className={styles.eventIcon}>{event.type === 'CHEAT_FLAGGED' ? <LuShieldAlert aria-hidden="true" /> : <LuActivity aria-hidden="true" />}</span>
               <strong>{eventLabels[event.type] ?? event.type}</strong><time dateTime={event.occurredAt}>{dateLabel(event.occurredAt)}</time>
               {event.type === 'CHEAT_FLAGGED' && action && eventLabels[action] ? <p>{eventLabels[action]}</p> : null}
               {location || detail ? <p>{[location, detail].filter(Boolean).join(' · ')}</p> : null}
             </li>;
           })}</ol> : <p className={styles.empty}>Chưa có hoạt động nào được ghi nhận.</p>}
-          {monitor.nextActivityCursor ? <button type="button" className={styles.action} disabled={busy}
-            onClick={() => load(monitor.nextActivityCursor)}>Xem sự kiện cũ hơn</button> : null}
-        </section>
-      </div>
-    </> : null}
+          {monitor.nextActivityCursor ? <div className={styles.more}><Button type="button" variant="outline" size="sm" disabled={busy}
+            onClick={() => load(monitor.nextActivityCursor)}>Xem sự kiện cũ hơn</Button></div> : null}
+          </AccordionContent>
+      </AccordionItem>
+    </Accordion> : null}
   </section>;
 }
