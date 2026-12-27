@@ -2,10 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { FocusScope } from '@radix-ui/react-focus-scope';
 import { LuCheck, LuClipboardList, LuCopy, LuDownload, LuHeadphones, LuMic, LuMinus, LuPenLine, LuRefreshCw, LuSearch, LuX } from 'react-icons/lu';
 import DropdownSelect from '@/components/DropdownSelect';
 import DataTable from '@/components/DataTable';
 import CandidateAttemptMonitor from '@/components/CandidateAttemptMonitor';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { plainText } from '@/utils/plainText';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
@@ -121,7 +124,6 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
   const [candidateLoading, setCandidateLoading] = useState(Boolean(candidateView));
   const [candidateError, setCandidateError] = useState('');
   const [detailRefresh, setDetailRefresh] = useState(0);
-  const [refreshedAt, setRefreshedAt] = useState<Date | null>(null);
   const closeDetail = () => { setSelectedId(''); onClose?.(); };
   const [detail, setDetail] = useState<SubmissionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -206,7 +208,6 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
     void apiRequest<SubmissionDetail>(`/api/v1/submissions/${encodeURIComponent(selectedId)}`, { signal: controller.signal })
       .then((result) => {
         setDetail(result);
-        setRefreshedAt(new Date());
       })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setDetailError(reason instanceof Error ? reason.message : 'Không tải được bài làm.'); })
       .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
@@ -292,6 +293,7 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
     </> : null}
 
     {(selectedId || candidateView) && typeof document !== 'undefined' ? createPortal(<div className="submission-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDetail(); }}>
+      <FocusScope asChild trapped loop>
       <section className="submission-drawer" role="dialog" aria-modal="true" aria-label="Chi tiết bài làm">
         <header className="submission-drawer-head">
           <div className="submission-drawer-id">
@@ -299,18 +301,14 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
             <div><h2>{detail?.submission.candidate.fullName ?? candidateView?.name ?? (detailLoading ? 'Đang tải bài làm…' : 'Bài làm')}</h2>{detail ? <p>{detail.submission.candidate.studentUsername ?? detail.submission.candidate.candidateRef} · {detail.submission.session.code} · {detail.submission.session.name}</p> : null}</div>
           </div>
           <div className="submission-drawer-side">
-            {detail ? <span className={`submission-state ${detail.submission.status.toLowerCase()}`}>{submissionLabels[detail.submission.status] ?? detail.submission.status}</span> : null}
-            <button className="icon-button" type="button" aria-label="Đóng chi tiết" onClick={closeDetail}><LuX aria-hidden="true" /></button>
+            {detail ? <Badge variant={detail.submission.receiptId ? 'default' : 'secondary'}>{detail.submission.receiptId ? 'Đã nộp' : submissionLabels[detail.submission.status] ?? detail.submission.status}</Badge> : null}
+            <Button variant="ghost" size="icon" type="button" aria-label="Đóng chi tiết" onClick={closeDetail}><LuX aria-hidden="true" /></Button>
           </div>
         </header>
-        {candidateView ? <CandidateAttemptMonitor sessionId={candidateView.sessionId} sessionCandidateId={candidateView.candidateId}
-          canManageParticipation={canManageParticipation} onParticipationChange={() => setDetailRefresh((value) => value + 1)} />
-          : detail ? <CandidateAttemptMonitor sessionId={detail.submission.session.id} sessionCandidateId={detail.submission.candidate.id}
-            canManageParticipation={canManageParticipation} onParticipationChange={() => setDetailRefresh((value) => value + 1)} /> : null}
-        {candidateView ? <div className="submission-live-tools"><span>{refreshedAt ? `Cập nhật ${formatDate(refreshedAt.toISOString())}` : 'Đáp án đã lưu trên server'} · Tự làm mới mỗi 10 giây</span><button className="button secondary compact" type="button" onClick={() => setDetailRefresh((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button></div> : null}
         {candidateLoading ? <div className="activity-empty">Đang tìm bài làm…</div> : candidateError ? <div className="activity-empty">{candidateError}</div> : null}
         {detailError ? <div className="activity-error submission-detail-error" role="alert">{detailError}</div> : null}
-         {detailLoading ? <div className="activity-empty">Đang tải câu trả lời…</div> : detail ? <>
+        {detailLoading ? <div className="activity-empty">Đang tải câu trả lời…</div> : null}
+        {detail ? (
           <div className="submission-detail-summary">
             <div className="submission-meta-cell">
               <span title="Câu có dữ liệu trên server">Câu có dữ liệu</span>
@@ -322,13 +320,14 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
               <strong title={detail.submission.receiptId}>{detail.submission.receiptId}</strong>
               <button className="submission-copy" type="button" aria-label="Sao chép mã biên nhận" onClick={() => void copyReceipt(detail.submission.receiptId as string)}>{copied ? <LuCheck aria-hidden="true" /> : <LuCopy aria-hidden="true" />}</button>
             </div> : null}
-            <div className="submission-meta-cell submission-meta-time">
-              <span>{detail.submission.receiptId ? 'Nộp lúc' : 'Bắt đầu'}</span>
-              <strong>{formatDate(detail.submission.receiptId ? detail.submission.submittedAt : detail.submission.startedAt)}</strong>
-            </div>
             {candidateView ? <small className="submission-live-note"><i aria-hidden="true" />Tự cập nhật mỗi 10 giây</small> : null}
           </div>
-          <div className="submission-question-list">{detail.exam.parts.map((part, partIndex) => {
+        ) : null}
+        {candidateView ? <CandidateAttemptMonitor sessionId={candidateView.sessionId} sessionCandidateId={candidateView.candidateId}
+          answerDetail={detail?.submission} canManageParticipation={canManageParticipation} onRefresh={() => setDetailRefresh((value) => value + 1)} />
+          : detail ? <CandidateAttemptMonitor sessionId={detail.submission.session.id} sessionCandidateId={detail.submission.candidate.id}
+            answerDetail={detail.submission} canManageParticipation={canManageParticipation} onRefresh={() => setDetailRefresh((value) => value + 1)} /> : null}
+        {detail ? <div className="submission-question-list">{detail.exam.parts.map((part, partIndex) => {
             const partQuestions = part.sections.reduce((count, section) => count + section.items.length, 0);
             return <section className="submission-part" key={`${part.title}-${partIndex}`}>
               <header><span className="submission-part-no">{String(partIndex + 1).padStart(2, '0')}</span><h3>{part.title}</h3><span className="submission-part-count">{partQuestions} câu</span></header>
@@ -342,9 +341,9 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
                 </article>)}
               </div>)}
             </section>;
-          })}</div>
-        </> : null}
+          })}</div> : null}
       </section>
+      </FocusScope>
     </div>, document.body) : null}
   </>;
 }

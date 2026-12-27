@@ -1,0 +1,87 @@
+.button, .accordionTrigger {
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.regular { min-height: 36px; padding: 6px 14px; }
+.small { min-height: 30px; padding: 4px 9px; }
+.icon { width: 30px; height: 30px; padding: 0; }
+.button svg { width: 14px; height: 14px; pointer-events: none; flex: none; }
+.primary { background: #176b5d; color: #fff; }
+.primary:hover { background: #115447; }
+.secondary { color: #176054; background: #edf5f1; }
+.secondary:hover { background: #dfeee6; }
+.destructive { color: #9a3d30; border-color: #f0d5cf; background: #fff5f2; }
+.destructive:hover { background: #f9e7e2; }
+.outline { color: #344b3f; border-color: #dce7e0; background: #fff; }
+.outline:hover, .ghost:hover { background: #edf5f1; }
+.ghost { color: #52695e; background: transparent; }
+.button:disabled, .accordionTrigger:disabled, .field:disabled { opacity: .55; cursor: default; }
+.button:disabled { pointer-events: none; }
+.button:focus-visible, .accordionTrigger:focus-visible, .field:focus-visible { outline: 2px solid #358a75; outline-offset: 2px; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.positiveBadge { color: #176054; background: #e7f3ed; }
+.neutralBadge { color: #556b60; background: #f0f4f1; }
+.negativeBadge { color: #9a3d30; background: #fff1ed; }
+.accordionItem + .accordionItem { border-top: 1px solid #e0e9e3; }
+.accordionHeading { display: flex; margin: 0; }
+.accordionTrigger {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 9px 12px;
+  color: #31483c;
+  background: transparent;
+  text-align: start;
+}
+.accordionTrigger:hover { background: #eff6f2; }
+.chevron { width: 14px; height: 14px; margin-inline-start: auto; flex: none; color: #52695e; transition: transform .15s ease; }
+.accordionTrigger[data-state='open'] > .chevron { transform: rotate(180deg); }
+.field {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  border: 1px solid #dce7e0;
+  border-radius: 6px;
+  padding: 7px 9px;
+  color: #31483c;
+  background: #fff;
+  font: inherit;
+  font-weight: 400;
+}
+.textarea { min-height: 58px; resize: vertical; }
+.alert { padding: 8px 10px; border: 1px solid #e0e9e3; border-radius: 7px; }
+.alert[data-variant='destructive'] { color: #9a3d30; border-color: #f0d5cf; background: #fff5f2; }
+.alertDescription { font-size: 11px; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
+@media (pointer: coarse) {
+  .button, .accordionTrigger { min-height: 44px; }
+  .icon { min-width: 44px; }
+  .field { min-height: 44px; font-size: 16px; }
+}
