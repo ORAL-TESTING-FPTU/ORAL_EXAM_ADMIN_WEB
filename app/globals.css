@@ -438,11 +438,10 @@
 .student-search svg{width:15px;height:15px;flex:0 0 15px}
 .student-search input{width:100%;min-width:0;height:32px;padding:0;border:0;outline:0;background:transparent;color:#35483f;font-size:11px}
 .student-search input:focus{box-shadow:none}
-.student-account-table{min-width:760px;table-layout:fixed}
-.student-account-table th:nth-child(1){width:34%}
-.student-account-table th:nth-child(2){width:29%}
-.student-account-table th:nth-child(3){width:17%}
-.student-account-table th:last-child,.student-account-table td:last-child{width:20%;text-align:right}
+.student-account-table{table-layout:fixed}
+.student-account-table th:nth-child(1){width:42%}
+.student-account-table th:nth-child(3){width:136px}
+.student-account-table th:last-child{width:112px}
 .student-sort{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 .student-sort svg{width:13px;height:13px;color:#7d948a}
 .student-sort:hover{color:#216e5b}
@@ -1338,6 +1337,39 @@
 .staff-status.is-inactive{color:#a63b32}
 .staff-status.is-inactive i{background:#cb665a}
 .staff-created{color:#65776d!important;font-size:11px!important;white-space:nowrap}
+.account-import-trigger{height:36px;padding-inline:12px;white-space:nowrap;font-size:11px}
+.account-import-trigger svg{width:14px;height:14px}
+.create-modal.is-account-import{width:min(940px,100%);max-height:min(90dvh,820px)}
+.account-import-body{display:grid;gap:12px;padding:18px 22px 20px}
+.account-import-guidance{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid #dfebe3;border-radius:10px;background:#f6faf7}
+.account-import-guidance>span{display:grid;width:36px;height:36px;flex:0 0 36px;place-items:center;border-radius:10px;background:#e7f3ec;color:#287765}
+.account-import-guidance>span svg{width:18px;height:18px}
+.account-import-guidance strong{color:#344b3f;font-size:12px}
+.account-import-guidance p{margin:3px 0 0;color:#728278;font-size:10px;line-height:1.45}
+.account-import-controls{display:flex;align-items:center;gap:8px}
+.account-import-controls .button{min-height:34px}
+.account-import-file-button{cursor:pointer}
+.account-import-hidden-input{display:none}
+.account-import-filename{display:flex;align-items:center;gap:7px;margin:0;color:#476455;font-size:11px}
+.account-import-filename svg{width:14px;height:14px;flex:none;color:#39806b}
+.account-import-error{margin:0}
+.account-import-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:9px 11px;border:1px solid #e4ece6;border-radius:8px;background:#fafcfb;color:#68796f;font-size:10px}
+.account-import-summary strong{color:#24745f;font-size:11px}
+.account-import-table-wrap{max-height:330px;overflow:auto;border:1px solid #e0e9e3;border-radius:9px;scrollbar-width:thin;scrollbar-color:#c8d7cf transparent}
+.account-import-table{width:100%;min-width:640px;border-collapse:collapse;font-size:10px}
+.account-import-table th{position:sticky;top:0;z-index:1;padding:8px 10px;border-bottom:1px solid #e2eae4;background:#f5f8f6;color:#607269;text-align:left;white-space:nowrap}
+.account-import-table td{padding:8px 10px;border-bottom:1px solid #edf1ee;color:#40564a;vertical-align:top}
+.account-import-table tbody tr:last-child td{border-bottom:0}
+.account-import-table td:first-child{width:52px;color:#839188;font-variant-numeric:tabular-nums}
+.account-import-table td:nth-child(2){max-width:190px;overflow-wrap:anywhere}
+.account-import-table td:nth-child(3){max-width:190px;overflow-wrap:anywhere}
+.account-import-table td small{display:block;margin-top:3px;color:#829087;font-size:9px}
+.account-import-row-status{display:flex;align-items:flex-start;gap:5px;line-height:1.45}
+.account-import-row-status svg{width:13px;height:13px;flex:none;margin-top:1px}
+.account-import-table tr.is-skipped .account-import-row-status,.account-import-table tr.is-failed .account-import-row-status{color:#a64f44}
+.account-import-table tr.is-created .account-import-row-status{color:#26745f}
+.account-import-footer{display:flex;justify-content:flex-end;gap:8px;padding-top:13px;border-top:1px solid #e8eee9}
+.account-import-footer .button{min-height:36px;padding-inline:14px}
 @media(max-width:680px){
   .directory-panel{padding:18px 15px 6px}
   .directory-panel .directory-heading{align-items:flex-start;gap:9px}
@@ -1368,7 +1400,13 @@
 .student-directory-panel .submission-table-wrap{overflow-x:auto}
 .student-directory-panel .student-account-table th{padding:10px 15px;color:#52645a;font-size:11px}
 .student-directory-panel .student-account-table td{height:44px;padding:8px 15px;font-size:12px}
-.student-directory-panel .student-table-actions .button{min-width:54px;height:28px;min-height:28px;padding:0 10px;font-size:11px}
+.student-directory-panel .student-table-actions .button{width:32px;min-width:32px;min-height:32px;flex:none;padding:0;justify-content:center;border:1px solid transparent;background:transparent}
+.student-directory-panel .student-table-actions .button:hover:not(:disabled),.student-directory-panel .student-action-edit[aria-expanded="true"]{background:#edf5ef}
+.student-directory-panel .student-table-actions .student-action-danger:hover:not(:disabled),.student-directory-panel .student-action-danger[aria-expanded="true"]{background:#fff0ee}
+@media (min-width: 1101px) {
+  .student-directory-panel .student-account-table th:last-child{padding-inline-end:27px;text-align:center}
+  .student-directory-panel .student-table-actions{margin-inline-end:12px}
+}
 .student-directory-panel .student-empty{padding:36px 16px}
 .student-status{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;white-space:nowrap}
 .student-status i{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:currentColor}
@@ -1382,6 +1420,7 @@
   .student-filter{gap:6px 14px}
   .student-directory-panel .student-directory-tools{width:100%;justify-content:flex-start;flex-wrap:wrap}
   .student-directory-panel .student-search{flex:1 1 150px;width:auto;min-width:0}
+  .account-import-trigger{flex:1 1 auto}
 }
 .staff-directory-panel{overflow:hidden;padding:0}
 .staff-directory-panel .student-directory-toolbar{min-height:46px;padding:8px 15px}
@@ -1392,6 +1431,7 @@
   .staff-directory-panel .student-directory-toolbar{align-items:stretch;flex-direction:column;gap:10px;padding:12px}
   .staff-directory-panel .student-directory-tools{width:100%;justify-content:flex-start;flex-wrap:wrap}
   .staff-directory-panel .student-search{flex:1 1 150px;width:auto;min-width:0}
+  .staff-directory-panel .account-import-trigger{flex:1 1 auto}
   .staff-modal-form{grid-template-columns:minmax(0,1fr)}
   .staff-modal-form .student-form-footer{flex-direction:row;align-items:center}
   .student-modal-form{grid-template-columns:minmax(0,1fr)}
@@ -1446,12 +1486,6 @@
   .student-account-table td:last-child{justify-content:flex-end;padding:6px 0 0}
   .student-account-table td:last-child::before{content:none}
   .student-account-table .student-table-actions{gap:8px}
-  .student-account-table .student-table-actions .button{min-width:64px;height:30px;min-height:30px;padding:0 12px;border:1px solid #dfe6e1;border-radius:8px;background:#fff;color:#3c5147;font-size:11px;font-weight:600}
-  .student-account-table .student-action-edit:hover:not(:disabled){border-color:#91b8a7;background:#f7faf8;color:#216e5b}
-  .student-account-table .student-action-danger{border-color:#e9d2cd;color:#b4483c}
-  .student-account-table .student-action-danger:hover:not(:disabled){border-color:#d9b6af;background:#fbf3f1;color:#93362c}
-  .student-account-table .student-action-success{border-color:#cfe4d8;color:#1f7a53}
-  .student-account-table .student-action-success:hover:not(:disabled){border-color:#a9cfbc;background:#f2f9f5;color:#176040}
   .student-account-table tbody tr.is-expanded>td{background:transparent}
   .student-account-table tbody tr.student-row-expansion{display:block;margin-top:-10px;padding:0;border-top:0;border-radius:0 0 12px 12px;background:#f7faf8;box-shadow:none}
   .student-account-table tbody tr:has(+ tr.student-row-expansion){border-radius:12px 12px 0 0}

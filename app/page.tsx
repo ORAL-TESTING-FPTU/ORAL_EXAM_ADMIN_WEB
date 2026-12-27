@@ -49,6 +49,7 @@ import Image from 'next/image';
 import WorkspaceSidebar, { type WorkspaceSidebarSection, type WorkspaceTab } from '@/components/WorkspaceSidebar';
 import MobileNav from '@/components/MobileNav';
 import StudentDirectory, { type Student, type StudentChanges } from '@/components/StudentDirectory';
+import AccountExcelImport from '@/components/AccountExcelImport';
 import StudentCombobox from '@/components/StudentCombobox';
 import FormSourceAutocomplete from '@/components/FormSourceAutocomplete';
 import DropdownSelect from '@/components/DropdownSelect';
@@ -1561,7 +1562,8 @@ export default function AdminDashboard() {
           ) : null}
 
           {activeTab === 'students' && hasPermission(user.role, 'manageAccounts') ? (
-            <StudentDirectory students={students} busy={busy} onSave={saveStudent} onSetActive={setStudentActive} />
+            <StudentDirectory students={students} existingEmails={staffAccounts.map(({ email }) => email)} busy={busy} onSave={saveStudent} onSetActive={setStudentActive}
+              onImportCreate={(payload) => request('/api/v1/students', { method: 'POST', body: JSON.stringify(payload) })} onImportComplete={load} />
           ) : null}
 
           {activeTab === 'submissions' && canOperateExams(user.role) ? (
@@ -1624,6 +1626,11 @@ export default function AdminDashboard() {
                   <h2>Danh sách tài khoản</h2>
                   <div className="student-directory-tools">
                     <label className="student-search"><LuSearch aria-hidden="true" /><input type="search" aria-label="Tìm tài khoản nhân sự" placeholder="Tìm tên hoặc email" value={staffSearch} onChange={(event) => setStaffSearch(event.target.value)} /></label>
+                    <AccountExcelImport kind="staff" existing={[...staffAccounts.map(({ email }) => ({ email })), ...students.map(({ email }) => ({ email }))]} disabled={busy}
+                      onCreate={(payload) => 'role' in payload
+                        ? request('/api/v1/admin/accounts', { method: 'POST', body: JSON.stringify(payload) })
+                        : Promise.reject(new Error('Sai cấu trúc tài khoản nhân sự.'))}
+                      onComplete={load} />
                     <button className="button primary staff-create-button" type="button" aria-haspopup="dialog" aria-expanded={staffCreateOpen} onClick={() => { setStaffPasswordVisible(false); setStaffCreateOpen(true); }}>
                       <LuUserRoundPlus aria-hidden="true" />Tạo tài khoản
                     </button>

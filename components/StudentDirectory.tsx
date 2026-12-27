@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { LuArrowDownAZ, LuArrowUpAZ, LuArrowUpDown, LuEye, LuEyeOff, LuPencil, LuPlus, LuSearch, LuShieldCheck, LuTriangleAlert, LuUserRoundPlus, LuUsers, LuX } from 'react-icons/lu';
+import { LuArrowDownAZ, LuArrowUpAZ, LuArrowUpDown, LuEye, LuEyeOff, LuPencil, LuPlus, LuSearch, LuShieldCheck, LuTriangleAlert, LuUserRoundCheck, LuUserRoundPlus, LuUserRoundX, LuUsers, LuX } from 'react-icons/lu';
 import DataTable from '@/components/DataTable';
 import DropdownSelect from '@/components/DropdownSelect';
+import AccountExcelImport, { type StudentImportPayload } from '@/components/AccountExcelImport';
 
 const PAGE_SIZES = [10, 20, 50];
 
@@ -23,9 +24,12 @@ export type StudentChanges = {
 
 type Props = {
   students: Student[];
+  existingEmails: string[];
   busy: boolean;
   onSave: (id: string | null, changes: StudentChanges) => Promise<boolean>;
   onSetActive: (student: Student, isActive: boolean) => Promise<boolean>;
+  onImportCreate: (payload: StudentImportPayload) => Promise<unknown>;
+  onImportComplete: () => Promise<unknown>;
 };
 
 type StatusFilter = 'all' | 'active' | 'inactive';
@@ -37,7 +41,7 @@ const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'inactive', label: 'Vô hiệu hóa' },
 ];
 
-export default function StudentDirectory({ students, busy, onSave, onSetActive }: Props) {
+export default function StudentDirectory({ students, existingEmails, busy, onSave, onSetActive, onImportCreate, onImportComplete }: Props) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [nameSort, setNameSort] = useState<NameSort>('none');
@@ -249,6 +253,7 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
               Tên
             </button>
             <label className="student-search"><LuSearch aria-hidden="true" /><input type="search" aria-label="Tìm sinh viên" placeholder="Tìm tên, tài khoản hoặc email" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></label>
+            <AccountExcelImport kind="students" existing={[...students.map(({ username, email }) => ({ username, email })), ...existingEmails.map((email) => ({ email }))]} disabled={busy} onCreate={(payload) => onImportCreate(payload as StudentImportPayload)} onComplete={onImportComplete} />
             <button className="button primary student-create-button" type="button" title="Cấp tài khoản sinh viên" aria-haspopup="dialog" aria-expanded={createOpen} onClick={openCreate}>
               <LuUserRoundPlus aria-hidden="true" />Cấp tài khoản
             </button>
@@ -286,16 +291,16 @@ export default function StudentDirectory({ students, busy, onSave, onSetActive }
                     <td><span className={`student-status ${student.isActive ? 'is-active' : 'is-inactive'}`}><i aria-hidden="true" />{student.isActive ? 'Hoạt động' : 'Đã vô hiệu hóa'}</span></td>
                     <td>
                       <div className="student-table-actions">
-                        <button className="button secondary compact student-action-edit" type="button" title="Sửa tài khoản" aria-expanded={editingId === student.id} disabled={busy} onClick={() => { setConfirmingId(null); setEditPasswordVisible(false); setEditingId(editingId === student.id ? null : student.id); }}>
-                          Sửa
+                        <button className="button secondary compact student-action-edit" type="button" title="Sửa tài khoản" aria-label={`Sửa tài khoản ${student.fullName}`} aria-expanded={editingId === student.id} disabled={busy} onClick={() => { setConfirmingId(null); setEditPasswordVisible(false); setEditingId(editingId === student.id ? null : student.id); }}>
+                          <LuPencil aria-hidden="true" />
                         </button>
                         {student.isActive ? (
-                          <button className="button secondary compact student-action-danger" type="button" title="Vô hiệu hóa tài khoản" aria-expanded={confirmingId === student.id} disabled={busy} onClick={() => { setEditingId(null); setConfirmingId(confirmingId === student.id ? null : student.id); }}>
-                            Vô hiệu
+                          <button className="button danger-quiet compact student-action-danger" type="button" title="Vô hiệu hóa tài khoản" aria-label={`Vô hiệu hóa tài khoản ${student.fullName}`} aria-expanded={confirmingId === student.id} disabled={busy} onClick={() => { setEditingId(null); setConfirmingId(confirmingId === student.id ? null : student.id); }}>
+                            <LuUserRoundX aria-hidden="true" />
                           </button>
                         ) : (
-                          <button className="button secondary compact student-action-success" type="button" title="Kích hoạt lại tài khoản" disabled={busy} onClick={() => void onSetActive(student, true)}>
-                            Kích hoạt
+                          <button className="button secondary compact student-action-success" type="button" title="Kích hoạt lại tài khoản" aria-label={`Kích hoạt lại tài khoản ${student.fullName}`} disabled={busy} onClick={() => void onSetActive(student, true)}>
+                            <LuUserRoundCheck aria-hidden="true" />
                           </button>
                         )}
                       </div>
