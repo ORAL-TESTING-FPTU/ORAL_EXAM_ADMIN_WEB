@@ -6,24 +6,48 @@ Người B phụ trách dữ liệu, API và màn hình từ lúc thí sinh bắ
 
 ## Phase 0 — Chuẩn bị phát triển song song
 
-- [ ] **B01. Làm adapter giả lập từ hợp đồng A01.** Tra cứu theo `sessionCandidateId` với fixture B3W. Tạo trường hợp đủ điều kiện, ngoài danh sách, phiên chưa mở và phiên hết hạn. Khi quá `deadlineAt` mà chưa chốt bài, khóa ghi và giữ nguyên lịch sử; Council có thể cấp hạn mới hoặc yêu cầu service B đóng lượt thành `NOT_SUBMITTED`.
-- [ ] **B02. Đối chiếu dữ liệu hiện có.** Lập ánh xạ từ `submissions`, `recordings`, `selections` và nhật ký hiện tại sang bài thi, lần nộp, tệp và hoạt động. Xác định phần tải lên và xác minh tệp có thể dùng lại.
+- [x] **B01. Làm adapter giả lập từ hợp đồng A01.** Fixture dùng cùng định danh và lịch với [fixture B3W của A](fixtures/module-a-b3w.json). Kiểm thử quyền sở hữu lượt, phiên chưa mở, hạn nộp và hạn gia hạn.
+- [x] **B02. Đối chiếu dữ liệu hiện có.** Ánh xạ bài thi, lần nộp, tệp và hoạt động ở phần bàn giao.
 
 ## Phase 1 — Bài thi, lần nộp và màn hình theo dõi
 
-- [ ] **B03. Tạo bài thi theo lượt dự thi.** Dùng `exam_attempt`, mỗi `sessionCandidateId` có tối đa một bài. Gửi lại yêu cầu bắt đầu phải trả về cùng bài thi. Chuẩn bị migration riêng của B và phối hợp với A về thứ tự áp dụng.
-- [ ] **B04. Tiếp nhận nhiều lần nộp.** Dùng `submission` và `submission_file`. Lưu thứ tự, giờ máy chủ nhận, trạng thái và bộ khóa tệp của từng lần nộp. Kiểm tra retry và các yêu cầu đồng thời để tránh trùng lần nộp.
-- [ ] **B05. Chốt bài cuối và trạng thái dự thi.** Kiểm tra lần nộp hợp lệ và thuộc đúng bài. Cập nhật `final_submission_id`, thời điểm chốt và `participation_status` trong cùng giao dịch. Cung cấp service chuyển trạng thái để A gọi khi cần đóng lượt dự thi.
-- [ ] **B06. Ghi hoạt động và làm màn hình đọc.** Dùng `candidate_activity` theo lượt dự thi, kể cả khi bài chưa được tạo. Hiển thị lịch sử nộp, bài cuối, tệp theo câu và sự kiện đăng nhập, đăng xuất hoặc nghi vấn gian lận. Đóng gói UI thành component và CSS riêng để A gắn vào màn hình chung.
+- [x] **B03. Tạo bài thi theo lượt dự thi.** Mỗi lượt có một `exam_attempt`, dùng lại định danh khi gửi lại yêu cầu bắt đầu. Migration B chạy sau migration nền của backend.
+- [x] **B04. Tiếp nhận nhiều lần nộp.** Lưu thứ tự, thời điểm tiếp nhận, trạng thái, nội dung viết và khóa lưu trữ của từng lần nộp. Khóa trên bài thi và `requestId` bảo vệ retry và các yêu cầu đồng thời.
+- [x] **B05. Chốt bài cuối và trạng thái dự thi.** Kiểm tra lần nộp thuộc đúng bài và cập nhật kết quả trong cùng giao dịch. Cung cấp service đóng lượt cho A.
+- [x] **B06. Ghi hoạt động và làm màn hình đọc.** `CandidateAttemptMonitor` hiển thị lịch sử, bài cuối, tệp theo câu và hoạt động trước hoặc sau khi bắt đầu thi.
 
 ## Phase 2 — Tích hợp phiên và luồng tải thật
 
-- [ ] **B07. Thay mock bằng giao diện A01.** Xác nhận đúng người, đúng lượt, đúng khung giờ và phiên bản đề. Kiểm tra lại điều kiện ở backend khi ghi bài hoặc chốt bài đồng thời với thao tác đóng phiên.
-- [ ] **B08. Nối tải lên, xác minh và cấp quyền xem tệp.** Chốt bài sau khi hệ thống đã tiếp nhận đủ dữ liệu theo quy tắc đã thống nhất. Cấp liên kết xem từ `storage_key` sau khi kiểm tra quyền. Cung cấp cho A trạng thái nộp, ID bài cuối và thời điểm tiếp nhận.
+- [x] **B07. Nối với hợp đồng A01.** Dùng `exam_candidates.id`, phiên bản đề đã ghim và `deadlineAt` của lượt. Nhận bài và chốt bài giữ khóa phiên chung với thao tác đóng ca và cập nhật hạn. Hội đồng có thể gia hạn ca đang mở hoặc đóng lượt hết hạn qua service chuyển trạng thái.
+- [x] **B08. Nối tải lên, xác minh và cấp quyền xem tệp.** Dùng tuyến tải lên, worker xác minh và tuyến phát bản ghi hiện có. API theo dõi trả trạng thái, ID bài cuối và thời điểm tiếp nhận cho A.
 
 ## Phase 3 — Nghiệm thu
 
-- [ ] **B09. Đối soát lịch sử.** Kiểm tra ánh xạ bài, lần nộp và tệp trên bản sao dữ liệu phù hợp. Chạy thử mở bài cũ, bài mới và kiểm tra quyền xem tệp. Bàn giao các trường hợp thiếu hoặc mâu thuẫn dữ liệu cho A trước khi phát hành.
-- [ ] **B10. Kiểm tra luồng làm bài.** Từ một phiên thật, tạo một bài có hai lần nộp và chốt đúng lần hợp lệ. Kiểm tra chốt bài thuộc lượt khác, retry, mất kết nối, hết hạn và chốt đồng thời với đóng phiên.
+- [x] **B09. Đối soát lịch sử trên bản sao local.** Mở lại bài cũ và kiểm tra quyền phát tệp. Xem số liệu và trường hợp cần lưu ý ở phần bàn giao.
+- [x] **B10. Kiểm tra luồng làm bài.** Kiểm thử API trên PostgreSQL với hai lần nộp, retry đồng thời, chốt khác lượt, mất kết nối, hết hạn, gia hạn, đóng lượt và chốt đồng thời với đóng ca. Kiểm thử cả luồng Module B và luồng cũ với kho staging, worker xác minh, biên nhận và quyền đọc tệp đã chốt.
 
-**Bàn giao cho A** gồm migration riêng của B, giao diện đọc trạng thái bài, service chuyển trạng thái dự thi và component theo dõi bài. A tích hợp các thay đổi ở file dùng chung.
+## Bàn giao cho A
+
+Backend nằm trong repo `ORAL_EXAM_BACKEND`. Chạy `npm run db:migrate` trước khi khởi động API và worker. Runner áp dụng `db/036-module-b-exam-attempts.sql` sau migration `032`–`035` của A. Adapter dùng `exam_candidates.id` làm `sessionCandidateId`.
+
+| Dữ liệu hiện tại | Ánh xạ Module B |
+| --- | --- |
+| `submissions` | `exam_attempt` giữ ID cũ để tương thích với luồng tải lên và chấm. Bản ghi đang xác minh hoặc có biên nhận sinh một lần nộp lịch sử trong `submission`. Với bài cũ chỉ còn biên nhận, dùng giờ cấp biên nhận khi xác định được. |
+| `selections`, `recordings`, `written_responses` | Lưu tệp đã chọn theo câu trong `submission_file` và chụp nội dung viết vào lần nộp. Lần nộp mới nhận các tệp đã xác minh và khóa trong kho. Câu bỏ trống vẫn hợp lệ theo quy tắc hiện có. |
+| `student_activity_logs`, `auth_sessions` | Sao chép sự kiện gắn được với đúng lượt. Sự kiện duyệt vào lại của giám thị nối qua bài thi, phiên và mã thí sinh. Đăng nhập và đăng xuất mới trong khung giờ dự thi được ghi theo roster, kể cả trước khi có bài. |
+
+**Quy tắc theo A01.** Hạn nộp mặc định là mốc sớm hơn giữa giờ kết thúc ca và thời điểm bắt đầu bài cộng thời lượng đề. Khi đến hạn, hệ thống dừng ghi câu trả lời, nhận lần nộp mới và chốt bài. Lịch sử, bản nháp và các lần nộp đã nhận vẫn xem được. Hội đồng có thể gia hạn khi ca còn mở hoặc đóng lượt quá hạn thành `NOT_SUBMITTED`. Đóng ca dừng thao tác của thí sinh, giữ kết quả đã chốt và để các yêu cầu chốt đã gửi đúng hạn tiếp tục xác minh. Gia hạn tải tệp chỉ áp dụng cho bản ghi đã thu trong giờ thi. [Hợp đồng A01](module-a-exam-organization.md#hợp-đồng-a01--lượt-dự-thi)
+
+| Giao diện | Cách dùng |
+| --- | --- |
+| `POST /api/v1/student/session-candidates/:sessionCandidateId/attempt` | Bắt đầu với `{ requestId }`. Dùng `attempt.attemptId` cho tuyến ghi âm hiện có. |
+| `POST …/attempt/submissions` | Gửi `{ requestId, recordingIds }`. Gửi lại cùng danh sách và `requestId` trả đúng lần nộp. Lần nộp mới dùng `requestId` mới. |
+| `POST …/attempt/finalize` | Chốt với `{ submissionId }` thuộc bài của lượt. |
+| `GET /api/v1/exam-sessions/:sessionId/candidates/:sessionCandidateId/attempt` | Đọc lịch sử và hoạt động, kể cả khi lượt chưa tạo bài. Dùng `before` để tải các sự kiện cũ hơn. Hội đồng, quản trị viên và giám thị được phân công có quyền xem. URL tệp kiểm tra quyền khi mở. |
+| `GET /api/v1/exam-sessions/:sessionId/progress` | Trả thêm trạng thái dự thi, ID lần nộp cuối và thời điểm tiếp nhận cho Module A. |
+| `PATCH …/candidates/:candidateId/deadline` và `POST …/candidates/:candidateId/not-submitted` | Hội đồng gia hạn có lý do hoặc đóng lượt sau hạn. API dùng service `transitionParticipationInPrisma` khi đóng lượt. |
+| `<CandidateAttemptMonitor sessionId={…} sessionCandidateId={…} />` | Panel được gắn vào danh sách thí sinh và chi tiết bài làm. Hội đồng có thể gia hạn hoặc đóng lượt theo trạng thái do backend trả về. |
+
+Đối soát trên bản sao local cho thấy 25 bài thi, 18 lần nộp lịch sử, 188 tệp và 1.036 sự kiện gắn được theo lượt. Kiểm tra mở ba bài cũ, tải thành công bản ghi có sẵn trong mẫu và từ chối yêu cầu chưa đăng nhập. Có 189 sự kiện cũ thiếu ID phiên. Các sự kiện đó vẫn có trong nhật ký gốc. Ba phiên cũ có giờ ngoài phạm vi slot giữ lịch sử và lịch gốc để đối soát. Chạy `db/module-b-history-audit.sql` trên bản sao dữ liệu đích trước khi phát hành.
+
+Chạy `npm test` cho fixture B3W và `node scripts/module-b-runtime.mjs` trên DB kiểm tra đã migrate và Redis test. Sau khi bật API, Redis, kho tệp, relay và worker xác minh trên môi trường kiểm tra, đặt `RUNTIME_E2E_MODULE_B=true` rồi chạy `npm run test:runtime` để kiểm tra luồng tải thật. Đặt `RUNTIME_E2E_COUNCIL_EMAIL` và `RUNTIME_E2E_COUNCIL_PASSWORD` của tài khoản kiểm tra để đối chiếu nội dung tệp đọc qua URL được cấp. Kiểm tra Admin Web bằng `npm run typecheck` và `npm run build`.

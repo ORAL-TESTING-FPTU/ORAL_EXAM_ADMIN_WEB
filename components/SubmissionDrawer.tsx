@@ -2,8 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { FocusScope } from '@radix-ui/react-focus-scope';
 import { LuCheck, LuCopy, LuDownload, LuHeadphones, LuMic, LuMinus, LuPenLine, LuX } from 'react-icons/lu';
 import { plainText } from '@/utils/plainText';
+import CandidateAttemptMonitor from './CandidateAttemptMonitor';
+import { Badge } from './ui/badge';
+import { Button } from './ui/button';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 
@@ -64,7 +68,7 @@ function initials(name: string) {
   return (first + last).toLocaleUpperCase('vi');
 }
 
-export default function SubmissionDrawer({ submissionId, onClose }: { submissionId: string; onClose: () => void }) {
+export default function SubmissionDrawer({ submissionId, canManageParticipation, onClose }: { submissionId: string; canManageParticipation?: boolean; onClose: () => void }) {
   const [detail, setDetail] = useState<SubmissionDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState('');
@@ -148,6 +152,7 @@ export default function SubmissionDrawer({ submissionId, onClose }: { submission
 
   if (typeof document === 'undefined') return null;
   return createPortal(<div className="submission-drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <FocusScope asChild trapped loop>
     <section className="submission-drawer" role="dialog" aria-modal="true" aria-label="Chi tiết bài làm">
       <header className="submission-drawer-head">
         <div className="submission-drawer-id">
@@ -155,8 +160,8 @@ export default function SubmissionDrawer({ submissionId, onClose }: { submission
           <div><h2>{detail?.submission.candidate.fullName ?? (detailLoading ? 'Đang tải bài làm…' : 'Bài làm')}</h2>{detail ? <p>{detail.submission.candidate.studentUsername ?? detail.submission.candidate.candidateRef} · {detail.submission.session.code} · {detail.submission.session.name}</p> : null}</div>
         </div>
         <div className="submission-drawer-side">
-          {detail ? <span className={`submission-state ${detail.submission.status.toLowerCase()}`}>{submissionLabels[detail.submission.status] ?? detail.submission.status}</span> : null}
-          <button className="icon-button" type="button" aria-label="Đóng chi tiết" onClick={onClose}><LuX aria-hidden="true" /></button>
+          {detail ? <Badge variant={detail.submission.receiptId ? 'default' : 'secondary'}>{detail.submission.receiptId ? 'Đã nộp' : submissionLabels[detail.submission.status] ?? detail.submission.status}</Badge> : null}
+          <Button variant="ghost" size="icon" type="button" aria-label="Đóng chi tiết" onClick={onClose}><LuX aria-hidden="true" /></Button>
         </div>
       </header>
       {detailError ? <div className="activity-error submission-detail-error" role="alert">{detailError}</div> : null}
@@ -172,13 +177,12 @@ export default function SubmissionDrawer({ submissionId, onClose }: { submission
             <strong title={detail.submission.receiptId}>{detail.submission.receiptId}</strong>
             <button className="submission-copy" type="button" aria-label="Sao chép mã biên nhận" onClick={() => void copyReceipt(detail.submission.receiptId as string)}>{copied ? <LuCheck aria-hidden="true" /> : <LuCopy aria-hidden="true" />}</button>
           </div> : null}
-          <div className="submission-meta-cell submission-meta-time">
-            <span>{detail.submission.receiptId ? 'Nộp lúc' : 'Bắt đầu'}</span>
-            <strong>{formatDate(detail.submission.receiptId ? detail.submission.submittedAt : detail.submission.startedAt)}</strong>
-          </div>
           {detail.submission.status === 'OPEN' ? <small className="submission-live-note"><i aria-hidden="true" />Tự cập nhật mỗi 5 giây</small> : null}
         </div>
-        <div className="submission-question-list">{detail.exam.parts.map((part, partIndex) => {
+        <CandidateAttemptMonitor sessionId={detail.submission.session.id} sessionCandidateId={detail.submission.candidate.id}
+          answerDetail={detail.submission} canManageParticipation={canManageParticipation} />
+        <div className="submission-question-list">
+          {detail.exam.parts.map((part, partIndex) => {
           const partQuestions = part.sections.reduce((count, section) => count + section.items.length, 0);
           return <section className="submission-part" key={`${part.title}-${partIndex}`}>
             <header><span className="submission-part-no">{String(partIndex + 1).padStart(2, '0')}</span><h3>{part.title}</h3><span className="submission-part-count">{partQuestions} câu</span></header>
@@ -195,5 +199,6 @@ export default function SubmissionDrawer({ submissionId, onClose }: { submission
         })}</div>
       </> : null}
     </section>
+    </FocusScope>
   </div>, document.body);
 }
