@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { LuCheck, LuClipboardList, LuCopy, LuDownload, LuHeadphones, LuMic, LuMinus, LuPenLine, LuRefreshCw, LuSearch, LuX } from 'react-icons/lu';
 import DropdownSelect from '@/components/DropdownSelect';
 import DataTable from '@/components/DataTable';
+import CandidateAttemptMonitor from '@/components/CandidateAttemptMonitor';
 import { plainText } from '@/utils/plainText';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
@@ -104,7 +105,7 @@ function initials(name: string) {
   return (first + last).toLocaleUpperCase('vi');
 }
 
-export default function SubmissionLibrary({ sessions, candidateView, onClose }: { sessions: SessionOption[]; candidateView?: { sessionId: string; candidateId: string; name: string }; onClose?: () => void }) {
+export default function SubmissionLibrary({ sessions, candidateView, canManageParticipation, onClose }: { sessions: SessionOption[]; candidateView?: { sessionId: string; candidateId: string; name: string }; canManageParticipation?: boolean; onClose?: () => void }) {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [submissionStatus, setSubmissionStatus] = useState('');
@@ -302,6 +303,10 @@ export default function SubmissionLibrary({ sessions, candidateView, onClose }: 
             <button className="icon-button" type="button" aria-label="Đóng chi tiết" onClick={closeDetail}><LuX aria-hidden="true" /></button>
           </div>
         </header>
+        {candidateView ? <CandidateAttemptMonitor sessionId={candidateView.sessionId} sessionCandidateId={candidateView.candidateId}
+          canManageParticipation={canManageParticipation} onParticipationChange={() => setDetailRefresh((value) => value + 1)} />
+          : detail ? <CandidateAttemptMonitor sessionId={detail.submission.session.id} sessionCandidateId={detail.submission.candidate.id}
+            canManageParticipation={canManageParticipation} onParticipationChange={() => setDetailRefresh((value) => value + 1)} /> : null}
         {candidateView ? <div className="submission-live-tools"><span>{refreshedAt ? `Cập nhật ${formatDate(refreshedAt.toISOString())}` : 'Đáp án đã lưu trên server'} · Tự làm mới mỗi 10 giây</span><button className="button secondary compact" type="button" onClick={() => setDetailRefresh((value) => value + 1)}><LuRefreshCw aria-hidden="true" />Làm mới</button></div> : null}
         {candidateLoading ? <div className="activity-empty">Đang tìm bài làm…</div> : candidateError ? <div className="activity-empty">{candidateError}</div> : null}
         {detailError ? <div className="activity-error submission-detail-error" role="alert">{detailError}</div> : null}

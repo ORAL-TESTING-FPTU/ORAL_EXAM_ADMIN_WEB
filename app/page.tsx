@@ -1420,7 +1420,10 @@ export default function AdminDashboard() {
                       const lockTooltip = candidate.lock ? `Lý do: ${candidate.lock.reason}${candidate.lock.lockedByName || candidate.lock.lockedBy ? ` · Khóa bởi: ${candidate.lock.lockedByName ?? candidate.lock.lockedBy}` : ''}${candidate.lock.lockedAt ? ` · ${dateLabel(candidate.lock.lockedAt)}` : ''}` : undefined;
                       return <tr key={candidate.id}>
                         <td className="progress-index">{String((currentProgressPage - 1) * progressPageSize + index + 1).padStart(2, '0')}</td>
-                        <td>{submissionId ? <button className="cand-student cand-student-link" type="button" title="Xem bài làm" onClick={() => setMonitorSubmissionId(submissionId)}><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></button> : <div className="cand-student"><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></div>}</td>
+                        <td><button className="cand-student cand-student-link" type="button" title="Xem lượt dự thi" onClick={() => {
+                          if (submissionId) setMonitorSubmissionId(submissionId);
+                          else setAnswerCandidate({ sessionId: selected.id, candidateId: candidate.id, name: candidate.fullName });
+                        }}><span className={`cand-avatar ${avatarTone}`}>{candidate.fullName.trim().slice(0, 1).toUpperCase()}</span><span className="cand-identity"><strong>{candidate.fullName}</strong><small>{candidate.studentId ? studentById.get(candidate.studentId)?.username ?? candidate.candidateRef : candidate.candidateRef}</small></span></button></td>
                         <td><div className="cand-attendance-cell"><div className="cand-attendance-line"><span className={`cand-status ${attendance.toLowerCase()}`} title={candidate.attendanceUpdatedAt ? `Cập nhật ${dateLabel(candidate.attendanceUpdatedAt)}` : undefined}><i aria-hidden="true" />{attendance === 'PRESENT' ? 'Có mặt' : attendance === 'ABSENT' ? 'Vắng mặt' : 'Chưa điểm danh'}</span>{canEditAttendance ? <span className="cand-attendance-actions">{attendance !== 'PRESENT' ? <button className="present" type="button" disabled={busy} onClick={() => void updateAttendance(candidate.id, 'PRESENT')}><LuCheck aria-hidden="true" />Có mặt</button> : null}{attendance !== 'ABSENT' ? <button className="absent" type="button" disabled={busy} onClick={() => void updateAttendance(candidate.id, 'ABSENT')}><LuX aria-hidden="true" />Vắng</button> : null}</span> : null}</div>{candidate.attendanceUpdatedAt ? <small className="cand-updated">Cập nhật {dateLabel(candidate.attendanceUpdatedAt)}</small> : null}</div></td>
                         <td><div className="progress-status-stack"><span className={`progress-status ${candidate.examStatus.toLowerCase()}`} title={candidate.examStatus === 'LOCKED' ? lockTooltip : undefined}>{candidate.examStatus === 'SUBMITTED' ? 'Đã nộp' : candidate.examStatus === 'LOCKED' ? 'Đã khóa' : candidate.examStatus === 'IN_PROGRESS' ? 'Đang làm bài' : 'Chưa vào thi'}</span>{candidate.connectionStatus !== 'NOT_APPLICABLE' ? <small className={`progress-connection-status ${candidate.connectionStatus.toLowerCase()}`}>{candidate.connectionStatus === 'ONLINE' ? 'Trực tuyến' : candidate.connectionStatus === 'OFFLINE' ? 'Mất kết nối' : 'Đang xác định'}</small> : null}{candidate.lock && candidate.examStatus !== 'LOCKED' ? <span className="progress-lock-badge" title={lockTooltip}><LuLock aria-hidden="true" />Đã khóa</span> : null}{violationCount > 0 ? <small className="progress-violation-count">Vi phạm: {violationCount}</small> : null}</div></td>
                         <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
@@ -1473,7 +1476,7 @@ export default function AdminDashboard() {
                         </div>
                         {candidate.attendanceUpdatedAt ? <small className="cand-updated">Cập nhật {dateLabel(candidate.attendanceUpdatedAt)}</small> : null}
                       </div></td>
-                      {canViewSubmissions ? <td><button className="cand-answer" type="button" onClick={() => setAnswerCandidate({ sessionId: selected.id, candidateId: candidate.id, name: candidate.fullName })}><LuClipboardList aria-hidden="true" />Xem đáp án</button></td> : null}
+                      {canViewSubmissions ? <td><button className="cand-answer" type="button" onClick={() => setAnswerCandidate({ sessionId: selected.id, candidateId: candidate.id, name: candidate.fullName })}><LuClipboardList aria-hidden="true" />Xem lượt dự thi</button></td> : null}
                       {canEditRoster ? <td className="cand-actions"><button className="cand-remove" type="button" disabled={busy} aria-label={`Xóa ${candidate.fullName} khỏi ca thi`} title="Xóa khỏi ca thi" onClick={() => void removeCandidate(candidate.id)}><LuTrash2 aria-hidden="true" /></button></td> : null}
                     </tr>;
                   })}</tbody></table></div> : <div className="cand-empty"><LuSearch aria-hidden="true" /><strong>Không tìm thấy thí sinh phù hợp</strong><span>Thử tìm bằng tên hoặc mã sinh viên khác, hoặc đổi bộ lọc điểm danh.</span>{candidateSearch || candidateStatusFilter !== 'all' ? <button className="button secondary compact" type="button" onClick={() => { setCandidateSearch(''); setCandidateStatusFilter('all'); setCandidatePage(1); }}><LuX aria-hidden="true" />Xóa bộ lọc</button> : null}</div>}
@@ -1517,7 +1520,10 @@ export default function AdminDashboard() {
                        <td>{candidate.startedAt ? dateLabel(candidate.startedAt) : <span className="table-muted">—</span>}</td>
                        <td className="progress-reentry-cell">
                          <div className="progress-action-stack">
-                           {canViewSubmissions && submissionId ? <button className="button secondary progress-reentry-button" type="button" title="Xem bài làm" onClick={() => setMonitorSubmissionId(submissionId)}><LuEye aria-hidden="true" />Bài làm</button> : null}
+                           {canViewSubmissions ? <button className="button secondary progress-reentry-button" type="button" title="Xem lượt dự thi" onClick={() => {
+                             if (submissionId) setMonitorSubmissionId(submissionId);
+                             else setAnswerCandidate({ sessionId: selected.id, candidateId: candidate.id, name: candidate.fullName });
+                           }}><LuEye aria-hidden="true" />Lượt dự thi</button> : null}
                            {moderationAction === 'unlock' ? <button className="button secondary progress-reentry-button progress-unlock-button" type="button" title="Mở khóa máy" disabled={busy} onClick={() => openLockDialog(candidate, 'unlock')}><LuLockOpen aria-hidden="true" />Mở khóa</button> : moderationAction === 'reenter' ? <button className="button secondary progress-reentry-button" type="button" title="Cho vào lại" disabled={busy} onClick={() => openReentryDialog(candidate)}><LuRotateCcw aria-hidden="true" />Vào lại</button> : moderationAction === 'pending' ? <small className="progress-reentry-approved" title={candidate.reentryReason ?? undefined}>Đã duyệt · Chờ vào lại</small> : moderationAction === 'lock' ? <button className="button secondary progress-reentry-button progress-lock-button" type="button" title="Khóa máy" disabled={busy} onClick={() => openLockDialog(candidate, 'lock')}><LuLock aria-hidden="true" />Khóa</button> : null}
                          </div>
                        </td>
@@ -1527,7 +1533,7 @@ export default function AdminDashboard() {
                       <div className="session-pagination-controls"><button type="button" disabled={currentProgressPage <= 1} aria-label="Trang trước" onClick={() => setProgressPage(currentProgressPage - 1)}>Trước</button><span>Trang <strong>{currentProgressPage}</strong> / {progressPageCount}</span><button type="button" disabled={currentProgressPage >= progressPageCount} aria-label="Trang sau" onClick={() => setProgressPage(currentProgressPage + 1)}>Sau</button></div>
                       <label className="session-page-size">Số dòng<DropdownSelect className="dropdown-select-compact" ariaLabel="Số sinh viên mỗi trang" value={String(progressPageSize)} onChange={(value) => { setProgressPageSize(Number(value)); setProgressPage(1); }} options={[10, 20, 50].map((size) => ({ value: String(size), label: String(size) }))} placeholder="10" /></label>
                     </div> : null}</div></> : progressErrorLabel ? null : <div className="progress-empty"><LuUsers aria-hidden="true" /><strong>{hasProgressSnapshot ? 'Ca thi chưa có sinh viên' : 'Đang tải trạng thái sinh viên'}</strong><span>{hasProgressSnapshot ? 'Thêm sinh viên vào ca để theo dõi tiến độ tại đây.' : 'Dữ liệu sẽ xuất hiện ngay khi tải xong.'}</span></div>}
-                    {monitorSubmissionId ? <SubmissionDrawer submissionId={monitorSubmissionId} onClose={() => setMonitorSubmissionId('')} /> : null}
+                    {monitorSubmissionId ? <SubmissionDrawer submissionId={monitorSubmissionId} canManageParticipation={canOperateExams(user.role)} onClose={() => setMonitorSubmissionId('')} /> : null}
                   </section> : null}
                   {detailTab === 'logs' ? <div id="detail-panel-logs" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-logs"><SessionLiveLog key={selected.id} sessionId={selected.id} sessionStatus={selected.status} /></div> : null}
                   </div>
@@ -1544,7 +1550,7 @@ export default function AdminDashboard() {
           ) : null}
 
           {activeTab === 'submissions' && canOperateExams(user.role) ? (
-            <SubmissionLibrary sessions={sessions.map(({ id, code, name }) => ({ id, code, name }))} />
+            <SubmissionLibrary sessions={sessions.map(({ id, code, name }) => ({ id, code, name }))} canManageParticipation={canOperateExams(user.role)} />
           ) : null}
 
           {activeTab === 'activity' && canOperateExams(user.role) ? (
@@ -1803,7 +1809,7 @@ export default function AdminDashboard() {
           </div>
         ) : null}
       </section>
-      {answerCandidate && canViewSubmissions ? <SubmissionLibrary sessions={[]} candidateView={answerCandidate} onClose={() => setAnswerCandidate(null)} /> : null}
+      {answerCandidate && canViewSubmissions ? <SubmissionLibrary sessions={[]} candidateView={answerCandidate} canManageParticipation={canOperateExams(user?.role)} onClose={() => setAnswerCandidate(null)} /> : null}
     </main>
   );
 }
