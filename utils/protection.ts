@@ -19,6 +19,7 @@ const findingLabels: Record<string, string> = {
   REMOTE_SESSION: 'Máy đang bị điều khiển từ xa', EXTRA_DISPLAY: 'Nối thêm màn hình', USB_STORAGE: 'Cắm USB lưu trữ',
   NETWORK_UNLOCKED: 'Chưa khóa được mạng', WEBVIEW_OVERRIDE: 'App thi bị ép cài đặt lạ', HIDDEN_WINDOW: 'Cửa sổ ẩn khỏi ảnh chụp màn hình',
   VIRTUAL_MACHINE: 'Chạy trong máy ảo', SCAN_FAILED: 'Quét máy bị lỗi',
+  BINARY_MISMATCH: 'App thi bị sửa đổi', DEBUGGER_ATTACHED: 'Có công cụ gỡ lỗi bám vào app',
 };
 
 export function findingLabel(finding: string): string {
@@ -28,4 +29,4 @@ export function findingLabel(finding: string): string {
 }
 
 /** Keep in step with BLOCKING_FINDING in the API's exam-guard.mjs, which has the final say. */
-export const isBlockingFinding = (finding: string) => /^(REMOTE_|AI_TOOL_|EXTRA_DISPLAY$|USB_STORAGE$|NETWORK_UNLOCKED$|WEBVIEW_OVERRIDE$)/.test(finding);
+export const isBlockingFinding = (finding: string) => /^(REMOTE_|AI_TOOL_|EXTRA_DISPLAY$|USB_STORAGE$|NETWORK_UNLOCKED$|WEBVIEW_OVERRIDE$|BINARY_MISMATCH$|DEBUGGER_ATTACHED$)/.test(finding);
