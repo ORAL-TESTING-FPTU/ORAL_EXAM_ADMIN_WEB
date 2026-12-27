@@ -1,6 +1,7 @@
 export type ExamWave = {
   id: string; termId: string; code: string; name: string; kind: string;
   startsAt: string; endsAt: string; sortOrder: number; sessionCount: number;
+  studentCount?: number; roomCount?: number; subjectCount?: number;
 };
 
 export type ExamSlot = {
@@ -84,10 +85,16 @@ export async function calendarRequest<T>(path: string, init?: RequestInit): Prom
       SLOT_OUTSIDE_WAVE_WINDOW: 'Khung ca phải nằm trong thời gian của đợt thi.',
       SLOT_TIME_MUST_MATCH_EXAM_DATE: 'Giờ bắt đầu và kết thúc phải thuộc đúng ngày thi đã chọn.',
       SUBJECT_CODE_ALREADY_EXISTS: 'Mã môn đã tồn tại.',
+      SUBJECT_NAME_INVALID: 'Tên môn thi cần ít nhất 2 ký tự.',
+      SUBJECT_IN_USE: 'Môn thi đang được gắn vào đợt nên không thể xóa.',
+      SUBJECT_LEGACY_IN_USE: 'Mã hoặc tên môn đang được dùng trong ca thi cũ nên không thể đổi.',
       SUBJECT_NOT_FOUND: 'Không tìm thấy môn đang hoạt động.',
       SUBJECT_ALREADY_IN_WAVE: 'Môn đã có trong đợt này.',
       WAVE_SUBJECT_IN_USE: 'Môn đã được dùng trong ca thi, không thể gỡ khỏi đợt.',
       ROOM_CODE_ALREADY_EXISTS: 'Mã phòng đã tồn tại.',
+      ROOM_NAME_INVALID: 'Nhập tên phòng thi.',
+      ROOM_IN_USE: 'Phòng thi đang được gắn vào đợt nên không thể xóa.',
+      ROOM_LEGACY_IN_USE: 'Mã hoặc tên phòng đang được dùng trong ca thi cũ nên không thể đổi.',
       ROOM_NOT_FOUND: 'Không tìm thấy phòng đang hoạt động.',
       ROOM_ALREADY_IN_WAVE: 'Phòng đã có trong đợt này.',
       WAVE_ROOM_IN_USE: 'Phòng đã được dùng trong ca thi, không thể gỡ khỏi đợt.',

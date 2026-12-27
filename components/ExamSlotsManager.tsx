@@ -1,153 +1,294 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { LuCheck, LuPencil, LuPlus, LuX } from 'react-icons/lu';
-import { type ExamSlot, type ExamWave, calendarRequest } from './exam-calendar';
-type Proctor = { id: string; fullName: string; email: string | null; registeredAt?: string };
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { LuCalendarClock, LuPencil, LuPlus, LuTrash2, LuUsers, LuX } from 'react-icons/lu';
+import { type ExamSlot, type ExamWave, calendarRequest, windowLabel } from './exam-calendar';
 
-const pad = (value: number) => String(value).padStart(2, '0');
-const localInput = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-const dateInput = (value: string) => {
-  const date = new Date(value);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-};
-const iso = (value: string) => new Date(value).toISOString();
+type Proctor = { id: string; fullName: string; email: string | null };
+type ProctorRoster = { proctors: Proctor[]; registered: Proctor[] };
+type Editor = { id?: string; date: string; slotNo: string; start: string; end: string };
+
+const vietnamZone = 'Asia/Ho_Chi_Minh';
+const timeFormat = new Intl.DateTimeFormat('vi-VN', { timeZone: vietnamZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const dateFormat = new Intl.DateTimeFormat('vi-VN', { timeZone: vietnamZone, weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+const dateInputFormat = new Intl.DateTimeFormat('en-CA', { timeZone: vietnamZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+const headers = { 'Content-Type': 'application/json' };
+
+function nextSlotNo(slots: ExamSlot[], date: string) {
+  const used = new Set(slots.filter((slot) => slot.examDate === date).map((slot) => slot.slotNo));
+  for (let number = 1; number <= 99; number += 1) {
+    if (!used.has(number)) return String(number);
+  }
+  return '';
+}
+
+function defaultEnd(start: string) {
+  if (!start) return '';
+  const [hours, minutes] = start.split(':');
+  const endHour = Number(hours) + 2;
+  return endHour < 24 ? `${String(endHour).padStart(2, '0')}:${minutes}` : '';
+}
 
 export default function ExamSlotsManager({ wave, onClose }: { wave: ExamWave; onClose: () => void }) {
-  const [slots, setSlots] = useState<ExamSlot[]>([]);
-  const [examDate, setExamDate] = useState(() => dateInput(wave.startsAt));
-  const [slotNo, setSlotNo] = useState(1);
-  const [startsAt, setStartsAt] = useState(() => `${dateInput(wave.startsAt)}T09:00`);
-  const [endsAt, setEndsAt] = useState(() => `${dateInput(wave.startsAt)}T11:00`);
-  const [editingSlotId, setEditingSlotId] = useState('');
-  const [editDate, setEditDate] = useState('');
-  const [editSlotNo, setEditSlotNo] = useState(1);
-  const [editStartsAt, setEditStartsAt] = useState('');
-  const [editEndsAt, setEditEndsAt] = useState('');
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
+  const [slots, setSlots] = useState<ExamSlot[] | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [confirmation, setConfirmation] = useState('');
   const [proctorSlotId, setProctorSlotId] = useState('');
-  const [proctors, setProctors] = useState<Proctor[]>([]);
-  const [registered, setRegistered] = useState<Proctor[]>([]);
+  const [proctorRoster, setProctorRoster] = useState<ProctorRoster | null>(null);
   const [proctorId, setProctorId] = useState('');
+  const [error, setError] = useState('');
+  const [proctorError, setProctorError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [pending, setPending] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [proctorReload, setProctorReload] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const slotsPath = `/api/v1/exam-waves/${wave.id}/slots`;
+  const proctorPath = `/api/v1/exam-slots/${proctorSlotId}/proctors`;
+  const minDate = dateInputFormat.format(new Date(wave.startsAt));
+  const maxDate = dateInputFormat.format(new Date(wave.endsAt));
 
-  async function load() {
-    const response = await calendarRequest<{ slots: ExamSlot[] }>(`/api/v1/exam-waves/${wave.id}/slots`);
-    setSlots(response.slots);
-  }
-  useEffect(() => { void load().catch((cause) => setError(cause instanceof Error ? cause.message : 'Không tải được danh sách ca.')); }, [wave.id]);
+  useEffect(() => {
+    const popup = dialog.current;
+    popup?.showModal();
+    heading.current?.focus();
+    return () => { popup?.close(); };
+  }, []);
 
-  function setStart(value: string) {
-    setStartsAt(value);
-    const date = new Date(value);
-    if (Number.isFinite(date.valueOf())) setEndsAt(localInput(new Date(date.getTime() + 2 * 60 * 60 * 1000)));
-  }
+  useEffect(() => {
+    const controller = new AbortController();
+    void calendarRequest<{ slots: ExamSlot[] }>(slotsPath, { signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted) setSlots(result.slots);
+    }).catch((cause) => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Không tải được khung giờ ca.');
+    });
+    return () => controller.abort();
+  }, [slotsPath, reload]);
 
-  function beginEdit(slot: ExamSlot) {
-    setError('');
-    setEditingSlotId(slot.id);
-    setEditDate(slot.examDate);
-    setEditSlotNo(slot.slotNo);
-    setEditStartsAt(localInput(new Date(slot.startsAt)));
-    setEditEndsAt(localInput(new Date(slot.endsAt)));
-  }
-
-  function setEditStart(value: string) {
-    setEditStartsAt(value);
-    const date = new Date(value);
-    if (Number.isFinite(date.valueOf())) setEditEndsAt(localInput(new Date(date.getTime() + 2 * 60 * 60 * 1000)));
-  }
-
-  async function saveEdit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!editingSlotId) return;
-    setPending(true); setError('');
-    try {
-      await calendarRequest(`/api/v1/exam-slots/${editingSlotId}`, {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examDate: editDate, slotNo: editSlotNo, startsAt: iso(editStartsAt), endsAt: iso(editEndsAt) }),
-      });
-      await load();
-      setEditingSlotId('');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không cập nhật được ca thi.'); }
-    finally { setPending(false); }
-  }
-
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPending(true); setError('');
-    try {
-      await calendarRequest(`/api/v1/exam-waves/${wave.id}/slots`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ examDate, slotNo, startsAt: iso(startsAt), endsAt: iso(endsAt) }),
-      });
-      await load();
-      setSlotNo((value) => value + 1);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không tạo được ca thi.'); }
-    finally { setPending(false); }
-  }
-
-  async function remove(slot: ExamSlot) {
-    setPending(true); setError('');
-    try {
-      await calendarRequest(`/api/v1/exam-slots/${slot.id}`, { method: 'DELETE' });
-      await load();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không xóa được ca thi.'); }
-    finally { setPending(false); }
-  }
-
-  async function toggleProctors(slot: ExamSlot) {
-    if (proctorSlotId === slot.id) { setProctorSlotId(''); return; }
-    setProctorSlotId(slot.id); setError('');
-    try {
-      const result = await calendarRequest<{ proctors: Proctor[]; registered: Proctor[] }>(`/api/v1/exam-slots/${slot.id}/proctors`);
-      setProctors(result.proctors); setRegistered(result.registered); setProctorId('');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không tải được giám thị.'); }
-  }
-  async function addProctor() {
-    if (!proctorSlotId || !proctorId) return;
-    setPending(true); setError('');
-    try {
-      await calendarRequest(`/api/v1/exam-slots/${proctorSlotId}/proctors`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: proctorId }) });
-      const result = await calendarRequest<{ proctors: Proctor[]; registered: Proctor[] }>(`/api/v1/exam-slots/${proctorSlotId}/proctors`);
-      setProctors(result.proctors); setRegistered(result.registered); setProctorId('');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không đăng ký được giám thị.'); }
-    finally { setPending(false); }
-  }
-  async function removeProctor(userId: string) {
+  useEffect(() => {
     if (!proctorSlotId) return;
-    setPending(true); setError('');
+    const controller = new AbortController();
+    void calendarRequest<ProctorRoster>(proctorPath, { signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted) setProctorRoster(result);
+    }).catch((cause) => {
+      if (!controller.signal.aborted) setProctorError(cause instanceof Error ? cause.message : 'Không tải được danh sách giám thị.');
+    });
+    return () => controller.abort();
+  }, [proctorSlotId, proctorPath, proctorReload]);
+
+  async function mutate(action: () => Promise<void>, success: string, reportError = setError) {
+    if (pending) return;
+    setPending(true);
+    reportError('');
+    setNotice('');
     try {
-      await calendarRequest(`/api/v1/exam-slots/${proctorSlotId}/proctors/${userId}`, { method: 'DELETE' });
-      setRegistered((current) => current.filter((item) => item.id !== userId));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không gỡ được giám thị.'); }
-    finally { setPending(false); }
+      await action();
+      setNotice(success);
+    } catch (cause) {
+      reportError(cause instanceof Error ? cause.message : 'Thao tác thất bại.');
+    } finally {
+      setPending(false);
+    }
   }
+
+  function openEditor(slot?: ExamSlot) {
+    setError('');
+    setNotice('');
+    setConfirmation('');
+    setProctorSlotId('');
+    const date = slots?.at(-1)?.examDate ?? minDate;
+    setEditor(slot
+      ? { id: slot.id, date: slot.examDate, slotNo: String(slot.slotNo), start: timeFormat.format(new Date(slot.startsAt)), end: timeFormat.format(new Date(slot.endsAt)) }
+      : { date, slotNo: nextSlotNo(slots ?? [], date), start: '09:00', end: '11:00' });
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editor) return;
+    if (!editor.date || !editor.start || !editor.end || editor.end <= editor.start) {
+      setError('Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày thi.');
+      return;
+    }
+    const path = editor.id ? `/api/v1/exam-slots/${editor.id}` : slotsPath;
+    void mutate(async () => {
+      const { slot } = await calendarRequest<{ slot: ExamSlot }>(path, {
+        method: editor.id ? 'PATCH' : 'POST', headers,
+        body: JSON.stringify({
+          examDate: editor.date, slotNo: Number(editor.slotNo),
+          startsAt: `${editor.date}T${editor.start}:00+07:00`, endsAt: `${editor.date}T${editor.end}:00+07:00`,
+        }),
+      });
+      setSlots((current) => [...(current ?? []).filter((item) => item.id !== slot.id), slot]
+        .sort((a, b) => a.examDate.localeCompare(b.examDate) || a.slotNo - b.slotNo));
+      setEditor(null);
+      heading.current?.focus();
+    }, editor.id ? 'Đã lưu khung giờ.' : 'Đã thêm khung giờ.');
+  }
+
+  function remove(slot: ExamSlot) {
+    void mutate(async () => {
+      await calendarRequest(`/api/v1/exam-slots/${slot.id}`, { method: 'DELETE' });
+      setSlots((current) => current?.filter((item) => item.id !== slot.id) ?? null);
+      setConfirmation('');
+      heading.current?.focus();
+    }, 'Đã xóa khung giờ.');
+  }
+
+  function openProctors(slot: ExamSlot) {
+    setEditor(null);
+    setConfirmation('');
+    setError('');
+    setNotice('');
+    setProctorId('');
+    setProctorRoster(null);
+    setProctorError('');
+    setProctorSlotId((current) => current === slot.id ? '' : slot.id);
+  }
+
+  function addProctor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const proctor = proctorRoster?.proctors.find((item) => item.id === proctorId);
+    if (!proctor) return;
+    void mutate(async () => {
+      await calendarRequest(proctorPath, { method: 'POST', headers, body: JSON.stringify({ userId: proctor.id }) });
+      setProctorRoster((current) => current ? { ...current, registered: [...current.registered, proctor] } : null);
+      setProctorId('');
+    }, 'Đã đăng ký giám thị.', setProctorError);
+  }
+
+  function removeProctor(userId: string) {
+    void mutate(async () => {
+      await calendarRequest(`${proctorPath}/${userId}`, { method: 'DELETE' });
+      setProctorRoster((current) => current ? { ...current, registered: current.registered.filter((item) => item.id !== userId) } : null);
+    }, 'Đã gỡ giám thị.', setProctorError);
+  }
+
+  const groups = new Map<string, ExamSlot[]>();
+  for (const slot of slots ?? []) {
+    const day = groups.get(slot.examDate);
+    if (day) day.push(slot);
+    else groups.set(slot.examDate, [slot]);
+  }
+  const availableProctors = proctorRoster?.proctors.filter((item) => !proctorRoster.registered.some((assigned) => assigned.id === item.id)) ?? [];
 
   return (
-    <section className="exam-slots-panel" aria-label={`Ca thi đợt ${wave.code}`}>
-      <header><div><span className="eyebrow">ĐỢT {wave.code}</span><h3>Khung giờ ca thi</h3><p>Mặc định 2 giờ. Số ca được dùng lại ở từng ngày.</p></div><button className="icon-button" type="button" aria-label="Đóng quản lý ca" onClick={onClose}><LuX /></button></header>
-      {error ? <div className="flash error" role="alert">{error}</div> : null}
-      <form className="exam-slot-form" onSubmit={(event) => void create(event)}>
-        <label>Ngày thi<input type="date" value={examDate} min={dateInput(wave.startsAt)} max={dateInput(wave.endsAt)} onChange={(event) => { setExamDate(event.target.value); setStartsAt(`${event.target.value}T09:00`); setEndsAt(`${event.target.value}T11:00`); }} required /></label>
-        <label>Số ca<input type="number" min={1} max={99} value={slotNo} onChange={(event) => setSlotNo(Number(event.target.value))} required /></label>
-        <label>Bắt đầu<input type="datetime-local" value={startsAt} onChange={(event) => setStart(event.target.value)} required /></label>
-        <label>Kết thúc<input type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} required /></label>
-        <button className="button primary compact" type="submit" disabled={pending || !examDate || !startsAt || !endsAt}><LuPlus aria-hidden="true" />Thêm ca</button>
-      </form>
-      <div className="exam-slot-list">
-        {slots.length ? slots.map((slot) => <div className="exam-slot-card" key={slot.id}>
-          <div className="exam-slot-row"><strong>{slot.examDate}</strong><span>Ca {slot.slotNo}</span><span>{new Date(slot.startsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}–{new Date(slot.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}</span><button className="button secondary compact" type="button" disabled={pending} onClick={() => void toggleProctors(slot)}>Giám thị</button><button className="button secondary compact" type="button" disabled={pending} onClick={() => editingSlotId === slot.id ? setEditingSlotId('') : beginEdit(slot)}><LuPencil aria-hidden="true" />Sửa</button><button className="button danger-quiet compact" type="button" disabled={pending} onClick={() => void remove(slot)}>Xóa</button></div>
-          {editingSlotId === slot.id ? <form className="exam-slot-edit-form" onSubmit={(event) => void saveEdit(event)}>
-            <label>Ngày thi<input type="date" value={editDate} min={dateInput(wave.startsAt)} max={dateInput(wave.endsAt)} onChange={(event) => { const nextDate = event.target.value; setEditDate(nextDate); setEditStartsAt((value) => `${nextDate}T${value.slice(11, 16)}`); setEditEndsAt((value) => `${nextDate}T${value.slice(11, 16)}`); }} required /></label>
-            <label>Số ca<input type="number" min={1} max={99} value={editSlotNo} onChange={(event) => setEditSlotNo(Number(event.target.value))} required /></label>
-            <label>Bắt đầu<input type="datetime-local" value={editStartsAt} onChange={(event) => setEditStart(event.target.value)} required /></label>
-            <label>Kết thúc<input type="datetime-local" value={editEndsAt} onChange={(event) => setEditEndsAt(event.target.value)} required /></label>
-            <div className="exam-slot-edit-actions"><button className="button primary compact" type="submit" disabled={pending || !editDate || !editStartsAt || !editEndsAt}><LuCheck aria-hidden="true" />Lưu</button><button className="button secondary compact" type="button" disabled={pending} onClick={() => setEditingSlotId('')}>Hủy</button></div>
-          </form> : null}
-          {proctorSlotId === slot.id ? <div className="slot-proctor-editor"><form onSubmit={(event) => { event.preventDefault(); void addProctor(); }}><select aria-label="Chọn giám thị đăng ký ca" value={proctorId} onChange={(event) => setProctorId(event.target.value)}><option value="">Chọn giám thị</option>{proctors.filter((item) => !registered.some((assigned) => assigned.id === item.id)).map((item) => <option key={item.id} value={item.id}>{item.fullName} · {item.email || item.id}</option>)}</select><button className="button primary compact" type="submit" disabled={pending || !proctorId}>Đăng ký ca</button></form><div>{registered.length ? registered.map((item) => <span key={item.id}>{item.fullName}<button type="button" aria-label={`Gỡ ${item.fullName}`} disabled={pending} onClick={() => void removeProctor(item.id)}>×</button></span>) : <small>Chưa có giám thị đăng ký.</small>}</div></div> : null}
-        </div>) : <p className="muted">Chưa tạo khung giờ ca nào cho đợt này.</p>}
+    <dialog ref={dialog} className="exam-wave-dialog exam-slots-dialog" id={`wave-slots-${wave.id}`} aria-labelledby="wave-slots-heading"
+      onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}>
+      <div className="exam-wave-dialog-shell">
+        <header className="exam-wave-dialog-header">
+          <div><h2 id="wave-slots-heading" ref={heading} tabIndex={-1}>Khung giờ ca · Đợt {wave.code}</h2><p>{windowLabel(wave.startsAt, wave.endsAt)} · Giờ Việt Nam</p></div>
+          <button className="icon-button" type="button" aria-label="Đóng quản lý khung giờ" onClick={onClose} disabled={pending}><LuX aria-hidden="true" /></button>
+        </header>
+
+        <div className="exam-slots-body">
+          {error && !editor && !confirmation ? <p className="flash error" role="alert">{error}</p> : null}
+          {!slots ? (
+            error ? <button className="button secondary compact" type="button" onClick={() => { setError(''); setReload((value) => value + 1); }}>Thử lại</button>
+              : <p className="exam-slot-empty" role="status">Đang tải khung giờ…</p>
+          ) : (
+            <>
+              <div className="exam-slot-toolbar">
+                <h3>Đã cấu hình <span>{slots.length} ca</span></h3>
+                <button ref={addButton} className="button primary compact" type="button" aria-expanded={Boolean(editor && !editor.id)}
+                  disabled={pending} onClick={() => openEditor()}><LuPlus aria-hidden="true" />Thêm khung giờ</button>
+              </div>
+
+              {editor ? (
+                <form key={editor.id ?? 'new'} className="exam-slot-form" onSubmit={save}>
+                  <h3>{editor.id ? 'Sửa khung giờ' : 'Khung giờ mới'}</h3>
+                  {error ? <p className="flash error" role="alert">{error}</p> : null}
+                  <fieldset disabled={pending}>
+                    <label>Ngày thi<input autoFocus type="date" value={editor.date} min={minDate} max={maxDate} required onChange={(event) => {
+                      const date = event.target.value;
+                      setEditor({ ...editor, date, slotNo: editor.id ? editor.slotNo : nextSlotNo(slots, date) });
+                    }} /></label>
+                    <label>Số thứ tự ca<input type="number" value={editor.slotNo} min={1} max={99} required onChange={(event) => setEditor({ ...editor, slotNo: event.target.value })} /></label>
+                    <label>Bắt đầu<input type="time" value={editor.start} required onChange={(event) => {
+                      const start = event.target.value;
+                      setEditor({ ...editor, start, end: editor.id ? editor.end : defaultEnd(start) });
+                    }} /></label>
+                    <label>Kết thúc<input type="time" value={editor.end} required onChange={(event) => setEditor({ ...editor, end: event.target.value })} /></label>
+                  </fieldset>
+                  <div className="exam-slot-actions">
+                    <button className="button secondary compact" type="button" disabled={pending} onClick={() => { setEditor(null); setError(''); addButton.current?.focus(); }}>Hủy</button>
+                    <button className="button primary compact" type="submit" disabled={pending}>{pending ? 'Đang lưu…' : 'Lưu khung giờ'}</button>
+                  </div>
+                </form>
+              ) : null}
+
+              {groups.size ? [...groups].map(([date, daySlots]) => (
+                <section className="exam-slot-day" key={date} aria-labelledby={`slot-day-${date}`}>
+                  <h4 id={`slot-day-${date}`}>{dateFormat.format(new Date(`${date}T12:00:00+07:00`))}</h4>
+                  <ul>
+                    {daySlots.map((slot) => (
+                      <li key={slot.id}>
+                        <div className="exam-slot-row">
+                          <div className="exam-slot-time"><strong>Ca {slot.slotNo}</strong><span>{timeFormat.format(new Date(slot.startsAt))} – {timeFormat.format(new Date(slot.endsAt))}</span></div>
+                          <div className="exam-slot-actions">
+                            <button className="button secondary compact" type="button" aria-expanded={proctorSlotId === slot.id} disabled={pending} onClick={() => openProctors(slot)}><LuUsers aria-hidden="true" />Giám thị</button>
+                            <button className="button secondary compact exam-slot-icon" type="button" title="Sửa khung giờ" aria-label={`Sửa ca ${slot.slotNo}`} disabled={pending} onClick={() => openEditor(slot)}><LuPencil aria-hidden="true" /></button>
+                            <button className="button danger-quiet compact exam-slot-icon" type="button" title="Xóa khung giờ" aria-label={`Xóa ca ${slot.slotNo}`} disabled={pending} onClick={() => {
+                              setEditor(null); setProctorSlotId(''); setError(''); setNotice(''); setConfirmation(slot.id);
+                            }}><LuTrash2 aria-hidden="true" /></button>
+                          </div>
+                        </div>
+                        {confirmation === slot.id ? (
+                          <>
+                            <div className="confirm-strip">
+                              <span>Xóa khung giờ của <strong>Ca {slot.slotNo}</strong>?</span>
+                              <div><button className="button secondary compact" type="button" disabled={pending} onClick={() => { setConfirmation(''); setError(''); }}>Hủy</button>
+                                <button className="button danger-quiet compact" type="button" disabled={pending} onClick={() => remove(slot)}>Xóa khung giờ</button></div>
+                            </div>
+                            {error ? <p className="flash error" role="alert">{error}</p> : null}
+                          </>
+                        ) : null}
+                        {proctorSlotId === slot.id ? (
+                          <section className="slot-proctor-editor" aria-label={`Giám thị ca ${slot.slotNo}`}>
+                            {proctorError ? <p className="flash error" role="alert">{proctorError}</p> : null}
+                            {!proctorRoster ? (
+                              proctorError ? <button className="button secondary compact" type="button" onClick={() => { setProctorError(''); setProctorReload((value) => value + 1); }}>Thử lại</button>
+                                : <p role="status">Đang tải giám thị…</p>
+                            ) : (
+                              <>
+                                {availableProctors.length ? (
+                                  <form onSubmit={addProctor}>
+                                    <select aria-label="Chọn giám thị" disabled={pending} value={proctorId} onChange={(event) => setProctorId(event.target.value)}>
+                                      <option value="">Chọn giám thị</option>
+                                      {availableProctors.map((item) => <option key={item.id} value={item.id}>{item.fullName}{item.email ? ` · ${item.email}` : ''}</option>)}
+                                    </select>
+                                    <button className="button primary compact" type="submit" disabled={pending || !proctorId}>Đăng ký</button>
+                                  </form>
+                                ) : proctorRoster.registered.length ? <p>Tất cả giám thị đang hoạt động đã được đăng ký.</p> : null}
+                                {proctorRoster.registered.length ? (
+                                  <ul className="exam-slot-proctor-list">
+                                    {proctorRoster.registered.map((item) => (
+                                      <li key={item.id}><span>{item.fullName}</span><button className="button danger-quiet compact exam-slot-icon" type="button"
+                                        aria-label={`Gỡ ${item.fullName}`} title="Gỡ giám thị" disabled={pending} onClick={() => removeProctor(item.id)}><LuX aria-hidden="true" /></button></li>
+                                    ))}
+                                  </ul>
+                                ) : <p>{availableProctors.length ? 'Chưa đăng ký giám thị cho ca này.' : 'Không có giám thị đang hoạt động để đăng ký.'}</p>}
+                              </>
+                            )}
+                          </section>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )) : !editor ? (
+                <div className="exam-slot-empty"><LuCalendarClock aria-hidden="true" /><div><strong>Chưa có khung giờ</strong><p>Thêm ngày và giờ thi để bắt đầu xếp ca trong đợt này.</p></div></div>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        <footer className="exam-wave-dialog-footer">
+          <span role="status">{pending ? 'Đang cập nhật…' : notice}</span>
+          <button className="button secondary compact" type="button" disabled={pending} onClick={onClose}>Đóng</button>
+        </footer>
       </div>
-    </section>
+    </dialog>
   );
 }

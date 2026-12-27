@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LuCalendarPlus, LuCircleCheck, LuEye, LuLayers, LuPlus, LuTriangleAlert, LuX } from 'react-icons/lu';
+import { LuCalendarDays, LuChevronDown, LuEye, LuLayers, LuPlus, LuSettings2, LuTriangleAlert, LuX } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
 import FormSourceAutocomplete from './FormSourceAutocomplete';
-import { type ExamSlot, type ExamTerm, type ExamWave, calendarRequest, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
+import { type ExamSlot, type ExamTerm, type ExamWave, calendarRequest, currentTerm, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 import { examCodeBase, examCodeSequence, nextExamCode } from './exam-code';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -182,7 +182,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
 
   if (!terms.length) {
     return (
-      <section className="panel batch-panel">
+      <section className="batch-panel">
         <div className="wave-board-empty">
           <LuLayers aria-hidden="true" />
           <div><strong>Chưa có kỳ học để tạo hàng loạt</strong><span>Tạo kỳ và đợt thi trước, sau đó quay lại để xếp ca theo khung đợt.</span></div>
@@ -192,114 +192,127 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
   }
 
   return (
-    <section className="panel batch-panel" aria-label="Tạo ca thi hàng loạt">
-      <header className="session-step-head">
-        <span className="session-step-icon"><LuLayers aria-hidden="true" /></span>
-        <div className="session-step-title"><h2>Tạo hàng loạt theo đợt</h2><p>Chọn các ngày và khung ca đã cấu hình trong đợt; hệ thống tự đánh mã và đặt tên.</p></div>
-        <span className="session-step-chip">{usable.length} CA SẼ TẠO</span>
-      </header>
-
-      <div className="session-list-preview batch-preview">
-        <div className="session-list-preview-head"><LuEye aria-hidden="true" /><span>Xem trước các ca sẽ tạo</span><span className="session-preview-live"><i aria-hidden="true" />Trực tiếp</span></div>
-        {wave ? (
-          <div className={`batch-summary${outsideCount ? ' has-outside' : ''}`} role="status" aria-live="polite">
-            <LuCalendarPlus aria-hidden="true" />
-            <span>
-              Sẽ tạo <strong>{usable.length}</strong> ca trong <strong>{days.length}</strong> ngày · khung đợt {wave.code}: {windowLabel(wave.startsAt, wave.endsAt)}
-              {capped ? ' · đã chạm trần 60 ca mỗi lần tạo' : ''}
-              {outsideCount ? ` · ${outsideCount} ca ngoài khung đợt` : ''}
-            </span>
+    <section className="batch-panel" aria-label="Tạo ca thi hàng loạt">
+      <div className="batch-content">
+        <section className="batch-section" aria-labelledby="batch-placement-title">
+          <h3 id="batch-placement-title">Thông tin đợt thi</h3>
+          <div className="batch-grid batch-placement-grid">
+            <label>Kỳ học<DropdownSelect portal ariaLabel="Chọn kỳ học" value={termId} onChange={pickTerm} options={terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))} placeholder="Chọn kỳ học" /></label>
+            <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={pickWave} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className={`wave-code-chip kind-${item.kind.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
+            <label>Môn thi<DropdownSelect portal ariaLabel="Chọn môn trong đợt" value={subjectId} onChange={(id) => {
+                const next = roster.waveSubjects.find((item) => item.id === id);
+                setSubjectId(next?.id ?? '');
+                setSubject(next?.name ?? '');
+              }} options={roster.waveSubjects.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}` }))} placeholder="Chọn môn trong đợt" emptyMessage="Đợt thi chưa có môn." /></label>
+            <label>Phòng thi<DropdownSelect portal ariaLabel="Chọn phòng trong đợt" value={roomId} onChange={setRoomId}
+              options={roster.waveRooms.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}` }))} placeholder="Chọn phòng trong đợt" emptyMessage="Đợt thi chưa có phòng." /></label>
           </div>
-        ) : null}
-        {shortDays.length ? <div className="batch-slot-shortage" role="alert">
-          <LuTriangleAlert aria-hidden="true" />
-          <span>Số ca mỗi ngày đang chọn là {perDay}, nhưng các ngày dưới đây có ít slot cấu hình hơn. Hãy giảm số ca mỗi ngày hoặc tạo thêm slot trước khi tiếp tục.</span>
-          <ul>{shortDays.map(({ day, available }) => <li key={day}>{dayLabel(`${day}T12:00:00`)}: có {available}/{perDay} slot</li>)}</ul>
-        </div> : null}
-        {usable.length ? (
-          <div className="batch-preview-wrap">
-            <table className="batch-preview-table">
-              <thead><tr><th>#</th><th>Mã ca</th><th>Mã đề</th><th>Tên ca</th><th>Bắt đầu</th><th>Kết thúc</th><th>Khung đợt</th></tr></thead>
-              <tbody>
-                {usable.map((slot, index) => (
-                  <tr key={`${slot.startsAt}-${index}`}>
-                    <td>{pad2(index + 1)}</td>
-                    <td><span className="session-preview-code">{codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart + index)}</span></td>
-                    <td><span className="session-preview-code">{previewExamCodes[index] || '—'}</span></td>
-                    <td>{namePrefix.trim() || 'Đợt thi'} · Ca {pad2(index + 1)}</td>
-                    <td>{dayLabel(slot.startsAt)} {timeLabel(slot.startsAt)}</td>
-                    <td>{timeLabel(slot.endsAt)}</td>
-                    <td><span className={`batch-window-pill${slot.outside ? ' outside' : ''}`}>{slot.outside ? 'Ngoài khung' : 'Trong khung'}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="batch-preview-cards">
-              {usable.map((slot, index) => (
-                <div className="batch-preview-card" key={`${slot.startsAt}-${index}`}>
-                  <span className="session-card-top"><strong>{codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart + index)}</strong><span className={`batch-window-pill${slot.outside ? ' outside' : ''}`}>{slot.outside ? 'Ngoài khung' : 'Trong khung'}</span></span>
-                  <span className="session-card-name">{namePrefix.trim() || 'Đợt thi'} · Ca {pad2(index + 1)}</span>
-                  <span className="batch-preview-card-meta">
-                    <span><small>Bắt đầu</small><strong>{dayLabel(slot.startsAt)} {timeLabel(slot.startsAt)}</strong></span>
-                    <span><small>Kết thúc</small><strong>{timeLabel(slot.endsAt)}</strong></span>
-                    <span><small>Mã đề</small><strong>{previewExamCodes[index] || '—'}</strong></span>
-                  </span>
-                </div>
+        </section>
+
+        <section className="batch-section" aria-labelledby="batch-schedule-title">
+          <div className="batch-schedule-head">
+            <div className="batch-schedule-title">
+              <h3 id="batch-schedule-title">Lịch tổ chức</h3>
+              {wave ? <p>{windowLabel(wave.startsAt, wave.endsAt)} · {WAVE_STATE_LABELS[waveState(wave)]}</p> : null}
+            </div>
+            <label>Số ca mỗi ngày<input type="number" min={1} max={12} value={perDay} onChange={(event) => setPerDay(Math.min(12, Math.max(1, Number(event.target.value) || 1)))} /></label>
+          </div>
+          <div className="batch-days">
+            <div className="batch-day-chips">
+              {days.map((day) => (
+                <span className="batch-day-chip" key={day}>
+                  {new Date(`${day}T00:00:00`).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' })}
+                  <button type="button" aria-label={`Bỏ ngày ${day}`} onClick={() => { daysTouched.current = true; setDays((current) => current.filter((item) => item !== day)); }}><LuX aria-hidden="true" /></button>
+                </span>
               ))}
+              {!days.length ? <span className="batch-day-none">Chưa chọn ngày nào</span> : null}
+            </div>
+            <div className="batch-day-add">
+              <input type="date" value={dayDraft} onChange={(event) => setDayDraft(event.target.value)} aria-label="Ngày cần thêm" />
+              <button className="button secondary compact" type="button" disabled={!dayDraft || days.includes(dayDraft)} onClick={addDay}><LuPlus aria-hidden="true" />Thêm ngày</button>
             </div>
           </div>
-        ) : (
-          <div className="batch-preview-empty"><LuTriangleAlert aria-hidden="true" /><span>Thêm ít nhất một ngày tổ chức và chọn đợt thi để xem trước các ca sẽ tạo.</span></div>
-        )}
+        </section>
+
+        <details className="batch-settings">
+          <summary><LuSettings2 aria-hidden="true" /><span>Cấu hình mã và đề</span><LuChevronDown aria-hidden="true" /></summary>
+          <div className="batch-grid batch-settings-grid">
+            <label>Mã đề ca đầu<input value={examCode || suggestedExamCode} onChange={(event) => { examCodeTouched.current = true; setExamCode(event.target.value); }} placeholder="FA26_FE_20262512" autoComplete="off" /><small>Ca sau tự sinh mã theo ngày thi và thêm hậu tố nếu trùng.</small></label>
+            <label>Tiền tố mã ca<input value={codePrefix} onChange={(event) => { codeTouched.current = true; setCodePrefix(event.target.value); }} placeholder="FA26-FE" autoComplete="off" /><small>Mã ca sẽ là {codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart)}, -{pad3(codeStart + 1)}…</small></label>
+            <label>Tiền tố tên ca<input value={namePrefix} onChange={(event) => { nameTouched.current = true; setNamePrefix(event.target.value); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /><small>Mẫu tên ca: {namePrefix.trim() || 'Đợt thi'} · Ca 01</small></label>
+            <label>Mã nguồn đề (tùy chọn)<FormSourceAutocomplete name="formSourceId" value={formSourceId} onChange={setFormSourceId} placeholder="Mã đề, môn hoặc tên đề public…" /><small>Ghi nhận cho từng ca; nạp đề trong chi tiết ca.</small></label>
+            <label>Gia hạn tải audio (giây)<input type="number" min={0} max={3600} step={30} value={graceSeconds} onChange={(event) => setGraceSeconds(Math.max(0, Number(event.target.value) || 0))} /></label>
+          </div>
+        </details>
+
+        <section className="batch-preview" aria-labelledby="batch-preview-title">
+          <header className="batch-preview-head">
+            <LuEye aria-hidden="true" />
+            <h3 id="batch-preview-title">Xem trước</h3>
+            <span className="batch-preview-count" role="status">{usable.length} ca · {days.length} ngày</span>
+          </header>
+          {shortDays.length ? (
+            <div className="batch-slot-shortage" role="alert">
+              <LuTriangleAlert aria-hidden="true" />
+              <div>
+                <strong>Thiếu khung giờ đã cấu hình</strong>
+                <p>Giảm số ca mỗi ngày hoặc bổ sung khung giờ cho các ngày sau.</p>
+                <ul>{shortDays.map(({ day, available }) => <li key={day}>{dayLabel(`${day}T12:00:00`)} · {available}/{perDay} ca</li>)}</ul>
+              </div>
+            </div>
+          ) : null}
+          {capped || outsideCount ? (
+            <p className="batch-preview-note">
+              {capped ? 'Chỉ hiển thị và tạo tối đa 60 ca trong lần này.' : null}
+              {outsideCount ? ` ${outsideCount} ca ngoài khung đợt.` : null}
+            </p>
+          ) : null}
+          {usable.length ? (
+            <div className="batch-preview-wrap" tabIndex={0} role="region" aria-label="Danh sách ca dự kiến">
+              <table className="batch-preview-table">
+                <thead><tr><th>#</th><th>Mã ca</th><th>Mã đề</th><th>Tên ca</th><th>Bắt đầu</th><th>Kết thúc</th><th>Khung đợt</th></tr></thead>
+                <tbody>
+                  {usable.map((slot, index) => (
+                    <tr key={`${slot.startsAt}-${index}`}>
+                      <td>{pad2(index + 1)}</td>
+                      <td><span className="session-preview-code">{codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart + index)}</span></td>
+                      <td><span className="session-preview-code">{previewExamCodes[index] || '—'}</span></td>
+                      <td>{namePrefix.trim() || 'Đợt thi'} · Ca {pad2(index + 1)}</td>
+                      <td>{dayLabel(slot.startsAt)} {timeLabel(slot.startsAt)}</td>
+                      <td>{timeLabel(slot.endsAt)}</td>
+                      <td><span className={`batch-window-pill${slot.outside ? ' outside' : ''}`}>{slot.outside ? 'Ngoài khung' : 'Trong khung'}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="batch-preview-cards">
+                {usable.map((slot, index) => (
+                  <div className="batch-preview-card" key={`${slot.startsAt}-${index}`}>
+                    <span className="session-card-top"><strong>{codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart + index)}</strong><span className={`batch-window-pill${slot.outside ? ' outside' : ''}`}>{slot.outside ? 'Ngoài khung' : 'Trong khung'}</span></span>
+                    <span className="session-card-name">{namePrefix.trim() || 'Đợt thi'} · Ca {pad2(index + 1)}</span>
+                    <span className="batch-preview-card-meta">
+                      <span><small>Bắt đầu</small><strong>{dayLabel(slot.startsAt)} {timeLabel(slot.startsAt)}</strong></span>
+                      <span><small>Kết thúc</small><strong>{timeLabel(slot.endsAt)}</strong></span>
+                      <span><small>Mã đề</small><strong>{previewExamCodes[index] || '—'}</strong></span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : !shortDays.length ? (
+            <div className="batch-preview-empty">
+              <LuCalendarDays aria-hidden="true" />
+              <span>{!wave ? 'Chọn đợt thi để xem trước.' : 'Thêm ngày tổ chức để xem trước.'}</span>
+            </div>
+          ) : null}
+        </section>
       </div>
-
-      {term ? (
-        <p className="session-term-meta batch-term-meta">
-          Kỳ {term.code}<span className={`wave-state-pill ${termState(term)}`}>{WAVE_STATE_LABELS[termState(term)]}</span>
-          {wave ? <span className="session-term-meta-wave">Đợt {wave.code}<span className={`wave-state-pill ${waveState(wave)}`}>{WAVE_STATE_LABELS[waveState(wave)]}</span></span> : null}
-          <span className="session-term-window">{windowLabel(term.startsAt, term.endsAt)}</span>
-        </p>
-      ) : null}
-
-      <div className="batch-grid">
-        <label>Kỳ học<DropdownSelect portal ariaLabel="Chọn kỳ học" value={termId} onChange={pickTerm} options={terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))} placeholder="Chọn kỳ học" /></label>
-        <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={pickWave} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className={`wave-code-chip kind-${item.kind.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
-        <label>Môn thi<select value={subjectId} onChange={(event) => { const next = roster.waveSubjects.find((item) => item.id === event.target.value); setSubjectId(next?.id ?? ''); setSubject(next?.name ?? ''); }}><option value="">Chọn môn trong đợt</option>{roster.waveSubjects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
-        <label>Phòng thi<select value={roomId} onChange={(event) => setRoomId(event.target.value)}><option value="">Chọn phòng trong đợt</option>{roster.waveRooms.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
-        <label>Mã đề ca đầu<input value={examCode || suggestedExamCode} onChange={(event) => { examCodeTouched.current = true; setExamCode(event.target.value); }} placeholder="FA26_FE_20262512" autoComplete="off" /><small>Mã gợi ý theo ngày thi (YYYYDDMM); bạn có thể sửa. Các ca sau tự sinh theo ngày và tăng hậu tố khi trùng.</small></label>
-        <label>Tiền tố mã ca<input value={codePrefix} onChange={(event) => { codeTouched.current = true; setCodePrefix(event.target.value); }} placeholder="FA26-FE" autoComplete="off" /><small>Mã ca sẽ là {codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart)}, -{pad3(codeStart + 1)}…</small></label>
-        <label>Tiền tố tên ca<input value={namePrefix} onChange={(event) => { nameTouched.current = true; setNamePrefix(event.target.value); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /><small>Tên ca sẽ là «tiền tố · Ca 01»…</small></label>
-      </div>
-
-      <div className="batch-grid batch-grid-schedule">
-        <label>Số ca mỗi ngày<input type="number" min={1} max={12} value={perDay} onChange={(event) => setPerDay(Math.min(12, Math.max(1, Number(event.target.value) || 1)))} /><small>Chọn tối đa số ca đầu tiên trong từng ngày đã chọn.</small></label>
-        <label>Gia hạn tải audio (giây)<input type="number" min={0} max={3600} step={30} value={graceSeconds} onChange={(event) => setGraceSeconds(Math.max(0, Number(event.target.value) || 0))} /></label>
-        <label>Mã nguồn đề (tùy chọn)<FormSourceAutocomplete name="formSourceId" value={formSourceId} onChange={setFormSourceId} placeholder="Mã đề, môn hoặc tên đề public…" /><small>Ghi nhận cho từng ca; nạp đề trong chi tiết ca.</small></label>
-      </div>
-
-      <div className="batch-days">
-        <span className="batch-days-label">Ngày tổ chức</span>
-        <div className="batch-day-chips">
-          {days.map((day) => (
-            <span className="batch-day-chip" key={day}>
-              {new Date(`${day}T00:00:00`).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' })}
-              <button type="button" aria-label={`Bỏ ngày ${day}`} onClick={() => { daysTouched.current = true; setDays((current) => current.filter((item) => item !== day)); }}><LuX aria-hidden="true" /></button>
-            </span>
-          ))}
-          {!days.length ? <span className="batch-day-none">Chưa chọn ngày nào</span> : null}
-        </div>
-        <div className="batch-day-add">
-          <input type="date" value={dayDraft} onChange={(event) => setDayDraft(event.target.value)} aria-label="Ngày cần thêm" />
-          <button className="button secondary compact" type="button" disabled={!dayDraft || days.includes(dayDraft)} onClick={addDay}><LuPlus aria-hidden="true" />Thêm ngày</button>
-        </div>
-      </div>
-
-      {error ? <div className="flash error" role="alert">{error}</div> : null}
 
       <footer className="batch-footer">
-        <p className="session-step-hint"><LuCircleCheck aria-hidden="true" /><span><strong>Tất cả ca tạo ra ở trạng thái Nháp.</strong> Mã ca trùng sẽ bị chặn toàn bộ loạt — không tạo dở dang.</span></p>
+        {error ? <div className="flash error" role="alert">{error}</div> : null}
+        <p>Các ca mới lưu ở trạng thái <strong>Nháp</strong>. Trùng mã sẽ chặn cả loạt.</p>
         <button className="button primary" type="button" disabled={!ready || submitting} onClick={() => void submit()}>
-          {submitting ? 'Đang tạo loạt ca…' : <><LuLayers aria-hidden="true" />Tạo {usable.length || ''} ca thi</>}
+          {submitting ? 'Đang tạo loạt ca…' : <><LuLayers aria-hidden="true" />{usable.length ? `Tạo ${usable.length} ca thi` : 'Tạo ca thi'}</>}
         </button>
       </footer>
     </section>

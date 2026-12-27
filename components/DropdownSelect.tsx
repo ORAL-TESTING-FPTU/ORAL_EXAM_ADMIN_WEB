@@ -27,6 +27,7 @@ type DropdownSelectProps = {
   emptyMessage?: string;
   className?: string;
   portal?: boolean;
+  portalContainer?: HTMLElement | null;
 };
 
 function normalize(value: string) {
@@ -46,6 +47,7 @@ export default function DropdownSelect({
   emptyMessage = 'Không có kết quả phù hợp.',
   className = '',
   portal = false,
+  portalContainer,
 }: DropdownSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -98,6 +100,7 @@ export default function DropdownSelect({
     };
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (portalContainer) event.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
       }
@@ -108,7 +111,7 @@ export default function DropdownSelect({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onEscape);
     };
-  }, [open]);
+  }, [open, portalContainer]);
 
   function choose(option: DropdownOption) {
     onChange(option.value);
@@ -188,7 +191,7 @@ export default function DropdownSelect({
         </span>
         <LuChevronDown aria-hidden="true" />
       </button>
-      {portal && popover ? createPortal(popover, document.body) : popover}
+      {portal && popover ? createPortal(popover, portalContainer ?? document.body) : popover}
     </div>
   );
 }

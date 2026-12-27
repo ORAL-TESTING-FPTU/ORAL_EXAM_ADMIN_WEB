@@ -15,6 +15,7 @@ import {
   LuCircleCheck,
   LuCircleX,
   LuClock,
+  LuDoorOpen,
   LuEye,
   LuEyeOff,
   LuFileText,
@@ -63,6 +64,7 @@ import SessionsEmptyState from '@/components/SessionsEmptyState';
 import SessionScheduleBoard from '@/components/SessionScheduleBoard';
 import BatchSessionCreate from '@/components/BatchSessionCreate';
 import ExamTermsManager from '@/components/ExamTermsManager';
+import ExamResourceCatalog from '@/components/ExamResourceCatalog';
 import SessionPlacementFields from '@/components/SessionPlacementFields';
 import { type ExamTerm, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from '@/components/exam-calendar';
 import { nextExamCode } from '@/components/exam-code';
@@ -483,7 +485,7 @@ export default function AdminDashboard() {
     } else if (tab === 'create-session') {
       setActiveTab('sessions');
       setCreateOpen(true);
-    } else if (tab && ['overview', 'sessions', 'exam-terms', 'proctors', 'students', 'activity', 'system-logs', 'submissions', 'recording-ops'].includes(tab)) {
+    } else if (tab && ['overview', 'sessions', 'exam-terms', 'subjects', 'rooms', 'proctors', 'students', 'activity', 'system-logs', 'submissions', 'recording-ops'].includes(tab)) {
       setActiveTab(tab as WorkspaceTab);
     }
   }, []);
@@ -498,6 +500,7 @@ export default function AdminDashboard() {
       setUser(current);
       setError('');
       const canOperate = canOperateExams(current.role);
+      if (!canOperate) setActiveTab((tab) => tab === 'subjects' || tab === 'rooms' ? 'overview' : tab);
       const [sessionResult, proctorResult, studentResult, accountResult, termResult] = await Promise.allSettled([
         request<{ sessions: Session[] }>('/api/v1/exam-sessions'),
         canOperate ? request<{ users: Proctor[] }>('/api/v1/users') : Promise.resolve({ users: [] }),
@@ -921,6 +924,10 @@ export default function AdminDashboard() {
     const inputs = Array.from(group?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea') ?? []);
     const invalid = inputs.find((input) => !input.checkValidity());
     if (invalid) { invalid.reportValidity(); return false; }
+    if (step === 0 && draftWaveId && (!sessionPlacementSelection.slotId || !sessionPlacementSelection.subjectId || !sessionPlacementSelection.roomId)) {
+      setError('Vui lòng chọn khung giờ ca, môn thi và phòng đã đăng ký trong đợt.');
+      return false;
+    }
     if (step === 2) {
       const data = new FormData(form);
       const start = new Date(String(data.get('startsAt'))).getTime();
@@ -1215,6 +1222,8 @@ export default function AdminDashboard() {
     sessions: { label: 'Ca thi', description: 'Theo dõi lịch, roster và tiến độ từng ca.' },
     'create-session': { label: 'Tạo ca thi', description: 'Lập ca thi mới theo kỳ và đợt, hoặc tạo hàng loạt theo khung đợt.' },
     'exam-terms': { label: 'Kỳ thi & đợt thi', description: 'Tổ chức kỳ học SP / SU / FA và các đợt PE, FE, RE theo lịch FPTU.' },
+    subjects: { label: 'Môn thi', description: 'Danh mục môn thi dùng chung cho các đợt.' },
+    rooms: { label: 'Phòng thi', description: 'Danh mục phòng thi và sức chứa dùng chung cho các đợt.' },
     proctors: { label: 'Tài khoản nhân sự', description: 'Tạo tài khoản Admin, Hội đồng và Giám thị.' },
     students: { label: 'Tài khoản sinh viên', description: 'Quản lý tài khoản dự thi.' },
     activity: { label: 'Nhật ký sinh viên', description: 'Thao tác của sinh viên trong ca thi, theo dõi theo từng bài.' },
@@ -1235,6 +1244,8 @@ export default function AdminDashboard() {
       ] },
       { label: 'HỘI ĐỒNG', items: [
         { id: 'exam-terms', label: 'Kỳ thi & đợt thi', icon: LuCalendarRange },
+        { id: 'subjects', label: 'Môn thi', icon: LuBookOpen },
+        { id: 'rooms', label: 'Phòng thi', icon: LuDoorOpen },
         { id: 'submissions', label: 'Bài làm', icon: LuClipboardList },
       ] },
       { label: 'HỆ THỐNG', items: [
@@ -1536,7 +1547,11 @@ export default function AdminDashboard() {
           ) : null}
 
           {activeTab === 'exam-terms' && canOperateExams(user.role) ? (
-            <ExamTermsManager terms={terms} busy={busy} onChanged={load} />
+            <ExamTermsManager terms={terms} busy={busy} onChanged={load} onOpenCatalog={setActiveTab} />
+          ) : null}
+
+          {(activeTab === 'subjects' || activeTab === 'rooms') && canOperateExams(user.role) ? (
+            <ExamResourceCatalog key={activeTab} kind={activeTab} />
           ) : null}
 
           {activeTab === 'students' && hasPermission(user.role, 'manageAccounts') ? (
@@ -1650,9 +1665,9 @@ export default function AdminDashboard() {
         {lockDialog && selected ? <LockCandidateModal candidate={lockDialog.candidate} mode={lockDialog.mode} onClose={closeLockDialog} onSubmit={submitCandidateLock} /> : null}
         {createOpen && canOperateExams(user.role) ? (
           <div className="create-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setCreateOpen(false); }}>
-            <section className={`create-modal${createMode === 'batch' ? ' is-batch' : ''}`} role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
+            <section className={`create-modal${createMode === 'batch' ? ' is-batch' : ' is-session-create'}`} role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
               <header className="create-modal-head">
-                <div className="create-modal-heading"><p className="eyebrow">QUẢN TRỊ KỲ THI</p><h2 id="create-modal-title">Tạo ca thi</h2></div>
+                <div className="create-modal-heading">{createMode === 'single' ? <p className="eyebrow">QUẢN TRỊ KỲ THI</p> : null}<h2 id="create-modal-title">Tạo ca thi</h2></div>
                 <div className="create-mode-toggle" role="group" aria-label="Chế độ tạo ca thi">
                   <button type="button" className={createMode === 'single' ? 'active' : ''} aria-pressed={createMode === 'single'} onClick={() => setCreateMode('single')}><LuCalendarCheck2 aria-hidden="true" />Một ca</button>
                   <button type="button" className={createMode === 'batch' ? 'active' : ''} aria-pressed={createMode === 'batch'} onClick={() => setCreateMode('batch')}><LuLayers aria-hidden="true" />Hàng loạt theo đợt</button>
@@ -1705,8 +1720,7 @@ export default function AdminDashboard() {
                       /> : null}
                       <div className="session-create-fields session-create-fields-three">
                         <label>Mã ca<span className="session-input"><LuHash aria-hidden="true" /><input name="code" required minLength={2} value={sessionDraft.code} onChange={(event) => { codeTouched.current = true; setSessionDraft((draft) => ({ ...draft, code: event.target.value })); }} placeholder="VD: FA26-FE-001" autoComplete="off" autoFocus /></span></label>
-                        <label>Tên kỳ thi<span className="session-input"><LuType aria-hidden="true" /><input name="name" required minLength={2} value={sessionDraft.name} onChange={(event) => { nameTouched.current = true; setSessionDraft((draft) => ({ ...draft, name: event.target.value })); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /></span></label>
-                        <span className="session-selected-subject">Môn thi: <strong>{sessionPlacementSelection.subject || 'Chọn môn trong danh sách đợt'}</strong></span>
+                        <label>Tên kỳ thi<span className="session-input"><LuType aria-hidden="true" /><input name="name" required minLength={2} value={sessionDraft.name} onChange={(event) => { nameTouched.current = true; setSessionDraft((draft) => ({ ...draft, name: event.target.value })); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /></span><span className="session-selected-subject"><span>Môn thi</span><strong>{sessionPlacementSelection.subject || 'Chọn môn trong danh sách đợt'}</strong></span></label>
                       </div>
                     </section>
                     <section className="session-create-group" data-create-step="1" data-direction={createStepDirection} hidden={createStep !== 1}>
