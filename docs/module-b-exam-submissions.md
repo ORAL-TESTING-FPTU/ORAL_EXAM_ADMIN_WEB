@@ -6,7 +6,7 @@ Người B phụ trách dữ liệu, API và màn hình từ lúc thí sinh bắ
 
 ## Phase 0 — Chuẩn bị phát triển song song
 
-- [ ] **B01. Làm adapter giả lập từ hợp đồng A01.** Tra cứu theo `sessionCandidateId` với fixture B3W. Tạo trường hợp đủ điều kiện, ngoài danh sách, phiên chưa mở và phiên hết hạn. Thống nhất quy tắc chốt bài khi hết giờ cùng A.
+- [ ] **B01. Làm adapter giả lập từ hợp đồng A01.** Tra cứu theo `sessionCandidateId` với fixture B3W. Tạo trường hợp đủ điều kiện, ngoài danh sách, phiên chưa mở và phiên hết hạn. Khi quá `deadlineAt` mà chưa chốt bài, khóa ghi và giữ nguyên lịch sử; Council có thể cấp hạn mới hoặc yêu cầu service B đóng lượt thành `NOT_SUBMITTED`.
 - [ ] **B02. Đối chiếu dữ liệu hiện có.** Lập ánh xạ từ `submissions`, `recordings`, `selections` và nhật ký hiện tại sang bài thi, lần nộp, tệp và hoạt động. Xác định phần tải lên và xác minh tệp có thể dùng lại.
 
 ## Phase 1 — Bài thi, lần nộp và màn hình theo dõi

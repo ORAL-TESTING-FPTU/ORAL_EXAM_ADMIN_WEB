@@ -6,26 +6,36 @@ Người A phụ trách dữ liệu, API và màn hình quản lý từ kỳ thi
 
 ## Phase 0 — Hợp đồng và dữ liệu mẫu
 
-- [ ] **A01. Chốt giao diện tra cứu lượt dự thi với B.** Thống nhất `sessionCandidateId`, `sessionId`, `studentId`, trạng thái phiên, thời gian mở/đóng, hạn nhận bài, phiên bản đề và cách kiểm tra quyền. Thống nhất cách xử lý hết giờ chưa chốt bài cùng B.
-- [ ] **A02. Bàn giao fixture B3W.** Tạo đợt nhiều ngày, hai phiên cùng ca ở hai phòng, hai sinh viên trong đợt và một sinh viên ngoài đợt. Cố định ID và khung giờ để B dùng mock trước khi API thật sẵn sàng.
-- [ ] **A03. Tạo điểm tích hợp.** Thống nhất cách tách route trong `src/exam-sessions.mjs`, nơi gắn UI trong `app/page.tsx` và thứ tự migration. A tích hợp các thay đổi dùng chung ở `src/server.mjs`, `prisma/schema.prisma` và file điều hướng.
+- [x] **A01. Chốt giao diện tra cứu lượt dự thi với B.** Chốt hợp đồng ở mục “Hợp đồng A01” bên dưới; API mới dùng `sessionCandidateId`, các route `sessionId` cũ được giữ tương thích.
+- [x] **A02. Bàn giao fixture B3W.** Fixture JSON cố định ID và khung giờ tại [`docs/fixtures/module-a-b3w.json`](fixtures/module-a-b3w.json); có đợt ba ngày, ca số 2 lặp lại theo ngày, hai phiên đồng thời ở P.301/P.302, hai sinh viên trong đợt và một sinh viên ngoài đợt.
+- [x] **A03. Tạo điểm tích hợp.** Backend dùng `src/exam-sessions.mjs` và `src/exam-terms.mjs`, đăng ký ở `src/server.mjs`; UI tích hợp trong `app/page.tsx` và `components/WorkspaceSidebar.tsx`. Migration A thêm sau `031-daily-exam-codes.sql`; migration nền tạo slot/lượt của A phải chạy trước migration B tham chiếu lượt.
 
 ## Phase 1 — Lịch thi và phân công
 
-- [ ] **A04. Quản lý kỳ, đợt và ca.** Dùng `exam_term`, `exam_wave`, `exam_slot`. Chốt và kiểm tra quy tắc đánh số ca, nhất là khi B3W dùng lại ca 1–5 mỗi ngày.
-- [ ] **A05. Quản lý danh sách theo đợt.** Dùng `subject`, `room`, `student`, `wave_subject`, `wave_room`, `wave_student`. Đối chiếu sinh viên với tài khoản hiện tại. Kiểm tra tính duy nhất trong đợt và khóa các thao tác làm mất quan hệ đã được dùng để xếp phiên.
-- [ ] **A06. Đăng ký ca và xếp phiên.** Dùng `proctor`, `slot_proctor`, `exam_session`, `session_proctor`, `session_candidate`. Chỉ nhận môn, phòng và sinh viên thuộc cùng đợt, phân công giám thị đã đăng ký đúng ca. Kiểm tra trùng lịch phòng, sinh viên và giám thị, kể cả khi xếp đồng thời.
-- [ ] **A07. Làm màn hình tổ chức thi.** Tạo và cập nhật đợt, ca, danh sách theo đợt, phiên, phân công và điểm danh. Hiển thị lỗi xếp sai đợt, sai ca hoặc trùng lịch tại nơi thao tác.
+- [x] **A04. Quản lý kỳ, đợt và ca.** Đã có bảng `exam_slots` với khóa `(wave_id, exam_date, slot_no)`, backfill ca từ phiên cũ và liên kết tùy chọn `exam_sessions.slot_id`. API và màn hình quản lý cho phép tạo/sửa/xóa ca theo ngày trong đợt; mặc định 2 giờ và chặn giờ ngoài đợt. Tạo hàng loạt cảnh báo và khóa tạo nếu ngày được chọn thiếu số slot yêu cầu. B3W có thể dùng lại ca 1–5 mỗi ngày.
+- [x] **A05. Quản lý danh sách theo đợt.** Migration `033-wave-rosters.sql` tạo danh mục môn/phòng và các liên kết theo đợt; sinh viên dùng trực tiếp tài khoản `users` vai trò `STUDENT`. API và panel theo đợt hỗ trợ thêm/gỡ liên kết, chặn trùng và chặn gỡ môn/phòng/sinh viên đã được dùng trong phiên.
+- [x] **A06. Đăng ký ca và xếp phiên.** Migration `034-session-slot-assignments.sql` thêm tham chiếu slot/môn/phòng và ràng buộc ghép theo đợt; lượt dự thi mang `wave_id` và phải thuộc danh sách sinh viên của đợt. Có API đăng ký giám thị theo ca, yêu cầu đăng ký đúng ca khi phân công, kiểm tra chồng lịch sinh viên/giám thị/phòng dưới khóa giao dịch, kể cả khi tạo đồng thời hoặc đổi lịch phiên; DB giữ unique phòng/ca. Màn hình tạo/xếp theo ID được gắn ở A07.
+- [x] **A07. Làm màn hình tổ chức thi.** Màn hình kỳ/đợt quản lý ca, môn/phòng/sinh viên và giám thị đăng ký theo ca. Form phiên đơn và hàng loạt chọn tài nguyên đã đăng ký; luồng hiện có tiếp tục quản lý phiên, phân công và điểm danh, còn API trả lỗi ràng buộc để hiển thị ngay tại thao tác.
 
 ## Phase 2 — Vòng đời phiên và bàn giao thật
 
-- [ ] **A08. Mở, kết thúc và hủy phiên theo luồng đã chốt.** Trước khi mở, kiểm tra lịch, đề và tối thiểu một giám thị. Chốt phiên bản đề và xuất trạng thái/khung giờ qua giao diện A01.
-- [ ] **A09. Kết nối Module B.** Khởi tạo lượt ở `ASSIGNED` khi xếp phiên. A cập nhật `attendance_status` và `exam_session.status`. Sau khi khởi tạo, các lệnh chuyển `participation_status` đi qua service B, kể cả khi phát sinh từ thao tác kết thúc phiên.
-- [ ] **A10. Tích hợp file dùng chung.** Merge migration nền của A trước migration B có khóa ngoại tham chiếu lượt dự thi. Gắn màn hình của B vào điều hướng bằng giao diện component đã thống nhất.
+- [x] **A08. Mở, kết thúc và hủy phiên theo luồng đã chốt.** Trước khi mở API khóa phiên và kiểm tra kỳ/đợt/thời gian, đề có nội dung hợp lệ, ít nhất một giám thị và các tài nguyên của slot. Phiên bản đề mới nhất được lưu cùng revision/checksum; A01 trả trạng thái và khung giờ.
+- [x] **A09. Kết nối Module B.** Lượt mới mặc định `ASSIGNED`; service chuyển trạng thái dùng chung xử lý bắt đầu, nộp, vắng, hủy và Council đóng `NOT_SUBMITTED`. API tra cứu/bắt đầu/access theo `sessionCandidateId` giữ route `sessionId` cũ; Council có thể gia hạn có lý do hoặc khóa bài thủ công sau hạn.
+- [x] **A10. Tích hợp file dùng chung.** Bảng nền `exam_candidates` đã được tạo trước các migration bài làm tham chiếu tại `002-admin-management.sql`/`003-student-access.sql`; migration A mở rộng theo thứ tự `032`–`035` sau migration nền hiện hữu. Màn hình Bài làm đã được gắn trong sidebar và render qua `SubmissionLibrary`.
 
 ## Phase 3 — Nghiệm thu
 
-- [ ] **A11. Đối soát dữ liệu cũ.** Kiểm tra ánh xạ kỳ, đợt, phiên, sinh viên và giám thị trên bản sao dữ liệu phù hợp. Chạy migration trên DB trống và DB có dữ liệu cũ.
-- [ ] **A12. Kiểm tra luồng tổ chức.** Tạo B3W có nhiều ngày, nhập danh sách đợt, tổ chức hai phiên song song ở hai phòng, phân công nhiều giám thị cho một phiên và xếp một sinh viên thi hai ca khác nhau. Xác nhận hệ thống từ chối người ngoài đợt, giám thị sai ca và xếp lịch chồng lấn.
+- [x] **A11. Đối soát dữ liệu cũ.** Đã chạy toàn bộ migration trên PostgreSQL mới và chạy lại lần hai; đã nâng snapshot schema tới `031` qua `032`–`035`. Kiểm tra backfill slot/roster và trạng thái `OPEN → IN_PROGRESS`, `LOCKED` không receipt → `NOT_SUBMITTED`, `LOCKED` có receipt → `SUBMITTED`, lượt vắng → `ABSENT`; chạy lại migration trên dữ liệu đã backfill vẫn giữ đúng trạng thái.
+- [x] **A12. Kiểm tra luồng tổ chức.** HTTP acceptance (chạy trong repo backend: `node --test scripts/module-a-http-acceptance.mjs`) qua B3W nhiều ngày: hai phiên song song ở hai phòng, nhiều giám thị/phiên, một sinh viên ở hai ngày khác nhau; API từ chối sinh viên ngoài đợt, giám thị chưa đăng ký ca và lịch chồng lấn tuần tự/đồng thời của sinh viên/giám thị. Kiểm tra quyền sở hữu `sessionCandidateId`, route `sessionId` cũ, Council gia hạn qua `endsAt`, giữ quyền đọc/ghi trong hạn mới, rồi Council đóng `NOT_SUBMITTED`, giữ draft và chặn ghi/nộp tiếp. Test dùng ID ngẫu nhiên và dọn dữ liệu trong `finally`.
 
 **Bàn giao cho B** gồm fixture A02, giao diện tra cứu A01, migration tạo lượt dự thi và một phiên đã mở để kiểm thử tích hợp.
+
+## Hợp đồng A01 — lượt dự thi
+
+- Định danh ổn định `sessionCandidateId` là UUID của bản ghi `exam_candidates.id`; `sessionId` và `studentId` được trả kèm. Một lượt gắn tối đa với một tài khoản sinh viên.
+- API Module B nhận `sessionCandidateId`. API sinh viên xác thực phiên đăng nhập rồi kiểm tra lượt có `studentId` trùng tài khoản hiện tại; không tin `studentId` do client gửi. Các route đang dùng `sessionId` tiếp tục hoạt động trong giai đoạn chuyển đổi.
+- Route sinh viên mới: `GET /api/v1/student/session-candidates/:sessionCandidateId`, `GET .../:sessionCandidateId/access`, và `POST .../:sessionCandidateId/start`. Danh sách route cũ vẫn trả `sessionCandidateId` mà giữ `id` phiên để không đổi cấu trúc cũ.
+- Lượt trả `sessionStatus`, `startsAt`, `endsAt`, `deadlineAt`, `examRevisionNo`, `examChecksum`, `attendanceStatus` và `participationStatus`. Giờ thi dùng timestamp có múi giờ. Cửa sổ bắt đầu là `[startsAt, endsAt)`.
+- `deadlineAt` là thời điểm sớm hơn giữa `endsAt` và thời điểm bắt đầu bài cộng thời lượng đề. Hạn này không được kéo dài bởi `lateUploadGraceSeconds`; grace chỉ cho phép tải lên bản ghi đã thu trong giờ thi.
+- Khi hết `deadlineAt` mà chưa có bài cuối, hệ thống khóa ghi/nộp và giữ nguyên lượt cùng lịch sử. Council có thể cấp một hạn chốt mới có lý do; nếu không gia hạn, Council yêu cầu B đóng lượt thành `NOT_SUBMITTED` sau khi hạn hiệu lực đã hết. API từ chối đóng sớm. Việc đóng lượt và mọi chuyển trạng thái dự thi sau khi xếp phiên do service B quản lý; A giữ quyền quản lý `attendanceStatus` và `exam_sessions.status`.
+- Việc mở bài yêu cầu phiên `IN_PROGRESS`, lượt không vắng mặt, thời điểm hiện tại trong cửa sổ thi và đề đã chốt. Bản ghi đề được chốt tại thời điểm mở phiên; response cung cấp revision và checksum.

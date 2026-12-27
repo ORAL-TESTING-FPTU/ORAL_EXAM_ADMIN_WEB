@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LuCalendarPlus, LuCircleCheck, LuEye, LuLayers, LuPlus, LuTriangleAlert, LuX } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
 import FormSourceAutocomplete from './FormSourceAutocomplete';
-import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
+import { type ExamSlot, type ExamTerm, type ExamWave, calendarRequest, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 import { examCodeBase, examCodeSequence, nextExamCode } from './exam-code';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -21,6 +21,7 @@ type BatchSessionCreateProps = {
   sessions: Array<{ waveId: string | null; examCode: string | null }>;
   onCreated: (count: number, outsideWindow: boolean) => void;
 };
+type WaveRoster = { waveSubjects: Array<{ id: string; code: string; name: string }>; waveRooms: Array<{ id: string; code: string; name: string }> };
 
 export default function BatchSessionCreate({ terms, sessions, onCreated }: BatchSessionCreateProps) {
   const initialTerm = currentTerm(terms) ?? terms[terms.length - 1] ?? null;
@@ -28,15 +29,16 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
   const [termId, setTermId] = useState(initialTerm?.id ?? '');
   const [waveId, setWaveId] = useState(initialWave?.id ?? '');
   const [subject, setSubject] = useState('');
+  const [subjectId, setSubjectId] = useState('');
+  const [roomId, setRoomId] = useState('');
+  const [configuredSlots, setConfiguredSlots] = useState<ExamSlot[]>([]);
+  const [roster, setRoster] = useState<WaveRoster>({ waveSubjects: [], waveRooms: [] });
   const [examCode, setExamCode] = useState('');
   const [formSourceId, setFormSourceId] = useState('');
   const [codePrefix, setCodePrefix] = useState(initialTerm && initialWave ? `${initialTerm.code}-${initialWave.code}` : '');
   const [namePrefix, setNamePrefix] = useState(initialTerm && initialWave ? `${initialTerm.name} · Đợt ${initialWave.code}` : '');
   const [days, setDays] = useState<string[]>(initialWave ? [toDateInput(initialWave.startsAt)] : []);
   const [dayDraft, setDayDraft] = useState(initialWave ? toDateInput(initialWave.startsAt) : '');
-  const [startTime, setStartTime] = useState('07:30');
-  const [durationMin, setDurationMin] = useState(120);
-  const [gapMin, setGapMin] = useState(30);
   const [perDay, setPerDay] = useState(4);
   const [graceSeconds, setGraceSeconds] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -67,24 +69,35 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
     }
   }, [term, wave]);
 
+  useEffect(() => {
+    let live = true;
+    setConfiguredSlots([]); setRoster({ waveSubjects: [], waveRooms: [] }); setSubject(''); setSubjectId(''); setRoomId('');
+    if (!wave) return () => { live = false; };
+    void Promise.all([
+      calendarRequest<{ slots: ExamSlot[] }>(`/api/v1/exam-waves/${wave.id}/slots`),
+      calendarRequest<WaveRoster>(`/api/v1/exam-waves/${wave.id}/roster`),
+    ]).then(([slotResult, rosterResult]) => {
+      if (!live) return;
+      setConfiguredSlots(slotResult.slots); setRoster(rosterResult);
+      if (!daysTouched.current && slotResult.slots.length) {
+        const dates = [...new Set(slotResult.slots.map((slot) => slot.examDate))].sort();
+        setDays(dates); setDayDraft(dates[0]);
+        const counts = new Map<string, number>();
+        for (const slot of slotResult.slots) counts.set(slot.examDate, (counts.get(slot.examDate) ?? 0) + 1);
+        setPerDay(Math.max(1, Math.min(12, ...counts.values())));
+      }
+    }).catch((cause) => { if (live) setError(cause instanceof Error ? cause.message : 'Không tải được dữ liệu đợt.'); });
+    return () => { live = false; };
+  }, [wave?.id]);
+
   const slots = useMemo(() => {
     if (!wave) return [];
-    const waveStart = new Date(wave.startsAt).getTime();
-    const waveEnd = new Date(wave.endsAt).getTime();
-    const termStart = term ? new Date(term.startsAt).getTime() : NaN;
-    const termEnd = term ? new Date(term.endsAt).getTime() : NaN;
-    const list: Array<{ startsAt: string; endsAt: string; outside: boolean }> = [];
-    for (const day of days) {
-      for (let index = 0; index < perDay; index += 1) {
-        const start = new Date(`${day}T${startTime || '07:30'}:00`);
-        if (Number.isNaN(start.getTime())) continue;
-        start.setMinutes(start.getMinutes() + index * (durationMin + gapMin));
-        const end = new Date(start.getTime() + durationMin * 60000);
-        list.push({ startsAt: start.toISOString(), endsAt: end.toISOString(), outside: start.getTime() < waveStart || end.getTime() > waveEnd || start.getTime() < termStart || end.getTime() > termEnd });
-      }
-    }
-    return list;
-  }, [days, startTime, durationMin, gapMin, perDay, term, wave]);
+    return days.flatMap((day) => configuredSlots.filter((slot) => slot.examDate === day).sort((a, b) => a.slotNo - b.slotNo).slice(0, perDay).map((slot) => ({ startsAt: slot.startsAt, endsAt: slot.endsAt, slotId: slot.id, outside: false })));
+  }, [days, perDay, wave, configuredSlots]);
+  const shortDays = useMemo(() => days.flatMap((day) => {
+    const available = configuredSlots.filter((slot) => slot.examDate === day).length;
+    return available < perDay ? [{ day, available }] : [];
+  }), [days, perDay, configuredSlots]);
 
   const capped = slots.length > 60;
   const usable = slots.slice(0, 60);
@@ -109,7 +122,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
       return code;
     });
   }, [examCode, sessions, term, usable, wave]);
-  const ready = Boolean(term && wave && subject.trim() && codePrefix.trim().length >= 2 && namePrefix.trim().length >= 2 && usable.length && durationMin >= 15 && durationMin <= 480 && outsideCount === 0);
+  const ready = Boolean(term && wave && subjectId && roomId && subject.trim() && codePrefix.trim().length >= 2 && namePrefix.trim().length >= 2 && usable.length && outsideCount === 0 && shortDays.length === 0);
 
   function pickTerm(nextTermId: string) {
     examCodeTouched.current = false;
@@ -118,6 +131,11 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
     const next = terms.find((item) => item.id === nextTermId);
     setWaveId(next?.waves.find((item) => waveState(item) === 'open')?.id ?? next?.waves[0]?.id ?? '');
     daysTouched.current = false;
+  }
+
+  function pickWave(nextWaveId: string) {
+    daysTouched.current = false;
+    setWaveId(nextWaveId);
   }
 
   function addDay() {
@@ -145,13 +163,15 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
         body: JSON.stringify({
           termId: term.id,
           waveId: wave.id,
+          subjectId,
+          roomId,
           subject: subject.trim(),
           ...(examCodeTouched.current && examCode.trim() ? { examCode: examCode.trim() } : {}),
           codePrefix: codePrefix.trim(),
           namePrefix: namePrefix.trim(),
           lateUploadGraceSeconds: graceSeconds,
           ...(source ? { formSourceId: source } : {}),
-          slots: usable.map(({ startsAt, endsAt }) => ({ startsAt, endsAt })),
+          slots: usable.map(({ slotId, startsAt, endsAt }) => ({ slotId, startsAt, endsAt })),
         }),
       });
       onCreated(result.sessions.length, Boolean(result.warnings?.includes('OUTSIDE_WAVE_WINDOW')));
@@ -175,7 +195,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
     <section className="panel batch-panel" aria-label="Tạo ca thi hàng loạt">
       <header className="session-step-head">
         <span className="session-step-icon"><LuLayers aria-hidden="true" /></span>
-        <div className="session-step-title"><h2>Tạo hàng loạt theo đợt</h2><p>Sinh nhiều ca cùng môn trong một đợt: chọn ngày, giờ bắt đầu và nhịp ca — hệ thống tự đánh mã và đặt tên.</p></div>
+        <div className="session-step-title"><h2>Tạo hàng loạt theo đợt</h2><p>Chọn các ngày và khung ca đã cấu hình trong đợt; hệ thống tự đánh mã và đặt tên.</p></div>
         <span className="session-step-chip">{usable.length} CA SẼ TẠO</span>
       </header>
 
@@ -191,6 +211,11 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
             </span>
           </div>
         ) : null}
+        {shortDays.length ? <div className="batch-slot-shortage" role="alert">
+          <LuTriangleAlert aria-hidden="true" />
+          <span>Số ca mỗi ngày đang chọn là {perDay}, nhưng các ngày dưới đây có ít slot cấu hình hơn. Hãy giảm số ca mỗi ngày hoặc tạo thêm slot trước khi tiếp tục.</span>
+          <ul>{shortDays.map(({ day, available }) => <li key={day}>{dayLabel(`${day}T12:00:00`)}: có {available}/{perDay} slot</li>)}</ul>
+        </div> : null}
         {usable.length ? (
           <div className="batch-preview-wrap">
             <table className="batch-preview-table">
@@ -238,18 +263,16 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
 
       <div className="batch-grid">
         <label>Kỳ học<DropdownSelect portal ariaLabel="Chọn kỳ học" value={termId} onChange={pickTerm} options={terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))} placeholder="Chọn kỳ học" /></label>
-        <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={setWaveId} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className={`wave-code-chip kind-${item.kind.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
-        <label>Môn thi<input value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="VD: Tiếng Anh" autoComplete="off" /></label>
+        <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={pickWave} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className={`wave-code-chip kind-${item.kind.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
+        <label>Môn thi<select value={subjectId} onChange={(event) => { const next = roster.waveSubjects.find((item) => item.id === event.target.value); setSubjectId(next?.id ?? ''); setSubject(next?.name ?? ''); }}><option value="">Chọn môn trong đợt</option>{roster.waveSubjects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+        <label>Phòng thi<select value={roomId} onChange={(event) => setRoomId(event.target.value)}><option value="">Chọn phòng trong đợt</option>{roster.waveRooms.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
         <label>Mã đề ca đầu<input value={examCode || suggestedExamCode} onChange={(event) => { examCodeTouched.current = true; setExamCode(event.target.value); }} placeholder="FA26_FE_20262512" autoComplete="off" /><small>Mã gợi ý theo ngày thi (YYYYDDMM); bạn có thể sửa. Các ca sau tự sinh theo ngày và tăng hậu tố khi trùng.</small></label>
         <label>Tiền tố mã ca<input value={codePrefix} onChange={(event) => { codeTouched.current = true; setCodePrefix(event.target.value); }} placeholder="FA26-FE" autoComplete="off" /><small>Mã ca sẽ là {codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart)}, -{pad3(codeStart + 1)}…</small></label>
         <label>Tiền tố tên ca<input value={namePrefix} onChange={(event) => { nameTouched.current = true; setNamePrefix(event.target.value); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /><small>Tên ca sẽ là «tiền tố · Ca 01»…</small></label>
       </div>
 
       <div className="batch-grid batch-grid-schedule">
-        <label>Giờ bắt đầu mỗi ngày<input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} /></label>
-        <label>Thời lượng ca (phút)<input type="number" min={15} max={480} step={5} value={durationMin} onChange={(event) => setDurationMin(Math.max(0, Number(event.target.value) || 0))} /></label>
-        <label>Nghỉ giữa ca (phút)<input type="number" min={0} max={240} step={5} value={gapMin} onChange={(event) => setGapMin(Math.max(0, Number(event.target.value) || 0))} /></label>
-        <label>Số ca mỗi ngày<input type="number" min={1} max={12} value={perDay} onChange={(event) => setPerDay(Math.min(12, Math.max(1, Number(event.target.value) || 1)))} /></label>
+        <label>Số ca mỗi ngày<input type="number" min={1} max={12} value={perDay} onChange={(event) => setPerDay(Math.min(12, Math.max(1, Number(event.target.value) || 1)))} /><small>Chọn tối đa số ca đầu tiên trong từng ngày đã chọn.</small></label>
         <label>Gia hạn tải audio (giây)<input type="number" min={0} max={3600} step={30} value={graceSeconds} onChange={(event) => setGraceSeconds(Math.max(0, Number(event.target.value) || 0))} /></label>
         <label>Mã nguồn đề (tùy chọn)<FormSourceAutocomplete name="formSourceId" value={formSourceId} onChange={setFormSourceId} placeholder="Mã đề, môn hoặc tên đề public…" /><small>Ghi nhận cho từng ca; nạp đề trong chi tiết ca.</small></label>
       </div>

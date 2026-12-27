@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LuCalendarRange, LuPlus } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
+import ExamSlotsManager from './ExamSlotsManager';
+import ExamWaveRosterManager from './ExamWaveRosterManager';
 import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, defaultTermDates, SEASON_LABELS, termState, waveState, WAVE_KIND_LABELS, WAVE_KIND_OPTIONS, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -40,6 +42,8 @@ export default function ExamTermsManager({ terms, busy, onChanged }: ExamTermsMa
   const [addWaveTermId, setAddWaveTermId] = useState('');
   const [newWave, setNewWave] = useState({ code: '', name: '', kind: 'CUSTOM', startsAt: '', endsAt: '' });
   const [confirm, setConfirm] = useState<{ kind: 'term' | 'wave'; id: string; label: string } | null>(null);
+  const [slotsWaveId, setSlotsWaveId] = useState('');
+  const [rosterWaveId, setRosterWaveId] = useState('');
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -129,7 +133,7 @@ export default function ExamTermsManager({ terms, busy, onChanged }: ExamTermsMa
           <>
             <div className="term-tabs" role="tablist" aria-label="Chọn kỳ học">
               {terms.map((term) => (
-                <button key={term.id} type="button" role="tab" aria-selected={term.id === activeTerm.id} className={term.id === activeTerm.id ? 'active' : ''} title={`${windowLabel(term.startsAt, term.endsAt)} · ${term.sessionCount.toLocaleString('vi-VN')} ca thi`} onClick={() => { setActiveTermId(term.id); setEditTermId(''); setEditWaveId(''); setAddWaveTermId(''); setConfirm(null); }}>
+                <button key={term.id} type="button" role="tab" aria-selected={term.id === activeTerm.id} className={term.id === activeTerm.id ? 'active' : ''} title={`${windowLabel(term.startsAt, term.endsAt)} · ${term.sessionCount.toLocaleString('vi-VN')} ca thi`} onClick={() => { setActiveTermId(term.id); setEditTermId(''); setEditWaveId(''); setAddWaveTermId(''); setSlotsWaveId(''); setRosterWaveId(''); setConfirm(null); }}>
                   <strong>{term.code}</strong>{term.name}<span className={`wave-state-pill ${termState(term)}`}>{WAVE_STATE_LABELS[termState(term)]}</span>
                 </button>
               ))}
@@ -191,6 +195,8 @@ export default function ExamTermsManager({ terms, busy, onChanged }: ExamTermsMa
                         body: JSON.stringify({ name: editWave.name.trim(), kind: editWave.kind, startsAt: isoFromLocal(editWave.startsAt), endsAt: isoFromLocal(editWave.endsAt) }),
                       }), `Đã cập nhật đợt ${wave.code}.`).then((ok) => { if (ok) setEditWaveId(''); })}
                       onDelete={() => void run(`del-wave-${wave.id}`, () => calendarRequest(`/api/v1/exam-waves/${wave.id}`, { method: 'DELETE' }), `Đã xóa đợt ${wave.code}.`).then((ok) => { if (ok) setConfirm(null); })}
+                      onSlots={() => setSlotsWaveId(slotsWaveId === wave.id ? '' : wave.id)}
+                      onRoster={() => setRosterWaveId(rosterWaveId === wave.id ? '' : wave.id)}
                     />
                   ))}
                   {addWaveTermId === activeTerm.id ? (
@@ -219,6 +225,8 @@ export default function ExamTermsManager({ terms, busy, onChanged }: ExamTermsMa
                 </tbody>
               </table>
             </div>
+            {activeTerm.waves.find((wave) => wave.id === slotsWaveId) ? <ExamSlotsManager wave={activeTerm.waves.find((wave) => wave.id === slotsWaveId)!} onClose={() => setSlotsWaveId('')} /> : null}
+            {activeTerm.waves.find((wave) => wave.id === rosterWaveId) ? <ExamWaveRosterManager wave={activeTerm.waves.find((wave) => wave.id === rosterWaveId)!} onClose={() => setRosterWaveId('')} /> : null}
           </>
         ) : (
           <div className="empty-state directory-empty">
@@ -246,9 +254,11 @@ type FragmentWaveProps = {
   onCancelEdit: () => void;
   onSaveEdit: () => void;
   onDelete: () => void;
+  onSlots: () => void;
+  onRoster: () => void;
 };
 
-function FragmentWave({ wave, locked, pending, editing, editWave, setEditWave, confirming, onEdit, onConfirm, onCancelConfirm, onCancelEdit, onSaveEdit, onDelete }: FragmentWaveProps) {
+function FragmentWave({ wave, locked, pending, editing, editWave, setEditWave, confirming, onEdit, onConfirm, onCancelConfirm, onCancelEdit, onSaveEdit, onDelete, onSlots, onRoster }: FragmentWaveProps) {
   const state = waveState(wave);
   return (
     <>
@@ -259,6 +269,8 @@ function FragmentWave({ wave, locked, pending, editing, editWave, setEditWave, c
         <td><span className={`wave-state-pill ${state}`}>{WAVE_STATE_LABELS[state]}</span></td>
         <td>{wave.sessionCount.toLocaleString('vi-VN')}</td>
         <td className="term-wave-actions">
+          <button className="button secondary compact" type="button" title="Quản lý danh sách đợt" disabled={locked} onClick={onRoster}>Danh sách</button>
+          <button className="button secondary compact" type="button" title="Quản lý khung giờ ca" disabled={locked} onClick={onSlots}>Ca thi</button>
           <button className="button secondary compact" type="button" title="Sửa đợt thi" disabled={locked} onClick={onEdit}>Sửa</button>
           <button className="button danger-quiet compact" type="button" title="Xóa đợt thi" disabled={locked} onClick={onConfirm}>Xóa</button>
         </td>

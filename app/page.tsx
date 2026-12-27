@@ -63,6 +63,7 @@ import SessionsEmptyState from '@/components/SessionsEmptyState';
 import SessionScheduleBoard from '@/components/SessionScheduleBoard';
 import BatchSessionCreate from '@/components/BatchSessionCreate';
 import ExamTermsManager from '@/components/ExamTermsManager';
+import SessionPlacementFields from '@/components/SessionPlacementFields';
 import { type ExamTerm, currentTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from '@/components/exam-calendar';
 import { nextExamCode } from '@/components/exam-code';
 import { canOperateExams, hasPermission } from '@/utils/permissions';
@@ -311,6 +312,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       STUDENT_IDENTIFIER_ALREADY_EXISTS: 'Tài khoản trường hoặc email liên hệ đã tồn tại.',
       STUDENT_NOT_FOUND: 'Không tìm thấy tài khoản sinh viên phù hợp.',
       STUDENT_ALREADY_IN_SESSION: 'Tài khoản sinh viên đã được gắn với ca này.',
+      STUDENT_NOT_IN_WAVE: 'Sinh viên chưa được thêm vào danh sách của đợt thi.',
+      SESSION_REQUIRES_PROCTOR: 'Phân công ít nhất một giám thị trước khi mở phiên.',
+      EXAM_PACKAGE_NOT_IMPORTED: 'Nạp đề thi hợp lệ trước khi mở phiên.',
+      EXAM_PACKAGE_INVALID: 'Gói đề không hợp lệ hoặc chưa có câu hỏi để thi.',
+      PROCTOR_NOT_REGISTERED_FOR_SLOT: 'Giám thị chưa đăng ký ca này.',
+      PROCTOR_HAS_OVERLAPPING_SESSION: 'Giám thị đã được xếp vào phiên khác bị trùng giờ.',
+      SLOT_WAVE_MISMATCH: 'Khung ca không thuộc đợt đã chọn.',
+      SUBJECT_NOT_IN_WAVE: 'Môn thi chưa được đăng ký trong đợt.',
+      ROOM_NOT_IN_WAVE: 'Phòng thi chưa được đăng ký trong đợt.',
+      SESSION_SLOT_TIME_MISMATCH: 'Thời gian phiên phải trùng khung ca đã chọn.',
+      SESSION_RESOURCES_REQUIRED: 'Chọn ca, môn và phòng đã đăng ký trong đợt.',
       CANDIDATE_ALREADY_LINKED: 'Thí sinh đã có tài khoản được gắn.',
       INVALID_FULL_NAME: 'Họ và tên phải có ít nhất 2 ký tự.',
       INVALID_TIME_RANGE: 'Thời gian kết thúc phải sau thời gian bắt đầu.',
@@ -445,6 +457,7 @@ export default function AdminDashboard() {
   const [createOpen, setCreateOpen] = useState(false);
   const [draftTermId, setDraftTermId] = useState('');
   const [draftWaveId, setDraftWaveId] = useState('');
+  const [sessionPlacementSelection, setSessionPlacementSelection] = useState({ slotId: '', subjectId: '', roomId: '', subject: '' });
   const [datesResetKey, setDatesResetKey] = useState(0);
   const codeTouched = useRef(false);
   const examCodeTouched = useRef(false);
@@ -873,6 +886,7 @@ export default function AdminDashboard() {
     try {
       const result = await request<{ session?: Session; id?: string; warnings?: string[] }>('/api/v1/exam-sessions', { method: 'POST', body: JSON.stringify({
         code: data.get('code'), name: data.get('name'), subject: data.get('subject'), startsAt, endsAt,
+        slotId: data.get('slotId'), subjectId: data.get('subjectId'), roomId: data.get('roomId'),
         ...(examCodeTouched.current ? { examCode: String(data.get('examCode') ?? '').trim() } : {}),
         lateUploadGraceSeconds: Number(data.get('lateUploadGraceSeconds') ?? 0),
         ...(formSourceId ? { formSourceId } : {}),
@@ -904,7 +918,7 @@ export default function AdminDashboard() {
 
   function validateCreateStep(form: HTMLFormElement, step: number) {
     const group = form.querySelector<HTMLElement>(`[data-create-step="${step}"]`);
-    const inputs = Array.from(group?.querySelectorAll<HTMLInputElement>('input') ?? []);
+    const inputs = Array.from(group?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea') ?? []);
     const invalid = inputs.find((input) => !input.checkValidity());
     if (invalid) { invalid.reportValidity(); return false; }
     if (step === 2) {
@@ -963,6 +977,7 @@ export default function AdminDashboard() {
   function applyDraftPlacement(termId: string, waveId: string) {
     setDraftTermId(termId);
     setDraftWaveId(waveId);
+    setSessionPlacementSelection({ slotId: '', subjectId: '', roomId: '', subject: '' });
     const wave = terms.find((item) => item.id === termId)?.waves.find((item) => item.id === waveId);
     if (!wave) return;
     const start = new Date(wave.startsAt).getTime();
@@ -1677,10 +1692,21 @@ export default function AdminDashboard() {
                         {draftWave ? <span className={`wave-state-pill ${waveState(draftWave)}`}>{WAVE_STATE_LABELS[waveState(draftWave)]}</span> : null}
                         {draftTerm ? <span className="session-term-meta">Kỳ {draftTerm.code}<span className={`wave-state-pill ${termState(draftTerm)}`}>{WAVE_STATE_LABELS[termState(draftTerm)]}</span>{draftWave ? <span className="session-term-meta-wave">Đợt {draftWave.code}<span className={`wave-state-pill ${waveState(draftWave)}`}>{WAVE_STATE_LABELS[waveState(draftWave)]}</span></span> : null}<span className="session-term-window">{windowLabel(draftTerm.startsAt, draftTerm.endsAt)}</span></span> : null}
                       </div> : <p className="session-step-hint"><LuTriangleAlert aria-hidden="true" /><span>Chưa có kỳ học. Mở mục <strong>Kỳ thi & đợt thi</strong> để tạo kỳ SP / SU / FA trước khi xếp ca.</span></p>}
+                      {draftWave ? <SessionPlacementFields
+                        key={draftWave.id}
+                        waveId={draftWave.id}
+                        value={sessionPlacementSelection}
+                        onChange={(value) => { setSessionPlacementSelection(value); setSessionDraft((draft) => ({ ...draft, subject: value.subject })); }}
+                        onSlot={(slot) => {
+                          if (!slot) return;
+                          setSessionDraft((draft) => ({ ...draft, startsAt: localDateTime(new Date(slot.startsAt)), endsAt: localDateTime(new Date(slot.endsAt)) }));
+                          setDatesResetKey((key) => key + 1);
+                        }}
+                      /> : null}
                       <div className="session-create-fields session-create-fields-three">
                         <label>Mã ca<span className="session-input"><LuHash aria-hidden="true" /><input name="code" required minLength={2} value={sessionDraft.code} onChange={(event) => { codeTouched.current = true; setSessionDraft((draft) => ({ ...draft, code: event.target.value })); }} placeholder="VD: FA26-FE-001" autoComplete="off" autoFocus /></span></label>
                         <label>Tên kỳ thi<span className="session-input"><LuType aria-hidden="true" /><input name="name" required minLength={2} value={sessionDraft.name} onChange={(event) => { nameTouched.current = true; setSessionDraft((draft) => ({ ...draft, name: event.target.value })); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /></span></label>
-                        <label>Môn thi<span className="session-input"><LuBookOpen aria-hidden="true" /><input name="subject" required placeholder="Tiếng Anh" autoComplete="off" /></span></label>
+                        <span className="session-selected-subject">Môn thi: <strong>{sessionPlacementSelection.subject || 'Chọn môn trong danh sách đợt'}</strong></span>
                       </div>
                     </section>
                     <section className="session-create-group" data-create-step="1" data-direction={createStepDirection} hidden={createStep !== 1}>
@@ -1710,8 +1736,8 @@ export default function AdminDashboard() {
                         <button className="button secondary compact" type="button" onClick={() => applyDraftPlacement(draftTermId, draftWave.id)}>Đặt theo khung đợt</button>
                       </div> : null}
                       <div className="session-create-fields session-create-fields-two session-create-dates">
-                        <label>Bắt đầu<span className="session-input"><LuClock aria-hidden="true" /><input key={`start-${draftTermId}-${draftWaveId}-${datesResetKey}`} name="startsAt" type="datetime-local" required defaultValue={sessionDraft.startsAt} /></span></label>
-                        <label>Kết thúc<span className="session-input"><LuClock aria-hidden="true" /><input key={`end-${draftTermId}-${draftWaveId}-${datesResetKey}`} name="endsAt" type="datetime-local" required defaultValue={sessionDraft.endsAt} /></span></label>
+                        <label>Bắt đầu<span className="session-input"><LuClock aria-hidden="true" /><input key={`start-${draftTermId}-${draftWaveId}-${datesResetKey}`} name="startsAt" type="datetime-local" required defaultValue={sessionDraft.startsAt} readOnly /></span></label>
+                        <label>Kết thúc<span className="session-input"><LuClock aria-hidden="true" /><input key={`end-${draftTermId}-${draftWaveId}-${datesResetKey}`} name="endsAt" type="datetime-local" required defaultValue={sessionDraft.endsAt} readOnly /></span></label>
                         <label>Gia hạn tải audio (giây)<span className="session-input"><LuTimer aria-hidden="true" /><input name="lateUploadGraceSeconds" type="number" min={0} max={3600} step={30} defaultValue={0} /></span><small>Máy chủ giới hạn tối đa bằng 10% thời lượng ca thi.</small></label>
                       </div>
                       {draftMinutes != null ? <div className={`session-duration${draftMinutes > 0 ? '' : ' invalid'}`} role="status" aria-live="polite">

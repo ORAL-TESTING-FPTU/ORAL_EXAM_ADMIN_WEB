@@ -3,6 +3,10 @@ export type ExamWave = {
   startsAt: string; endsAt: string; sortOrder: number; sessionCount: number;
 };
 
+export type ExamSlot = {
+  id: string; waveId: string; examDate: string; slotNo: number; startsAt: string; endsAt: string;
+};
+
 export type ExamTerm = {
   id: string; code: string; season: 'SP' | 'SU' | 'FA'; year: number; name: string;
   startsAt: string; endsAt: string; sessionCount: number; waves: ExamWave[];
@@ -25,14 +29,14 @@ export const WAVE_KIND_OPTIONS = [
 export type WaveState = 'open' | 'upcoming' | 'closed';
 export function waveState(wave: { startsAt: string; endsAt: string }, now = Date.now()): WaveState {
   if (now < new Date(wave.startsAt).getTime()) return 'upcoming';
-  if (now > new Date(wave.endsAt).getTime()) return 'closed';
+  if (now >= new Date(wave.endsAt).getTime()) return 'closed';
   return 'open';
 }
 export const termState = waveState;
 export const WAVE_STATE_LABELS: Record<WaveState, string> = { open: 'Đang mở', upcoming: 'Sắp diễn ra', closed: 'Đã đóng' };
 
 export function currentTerm(terms: ExamTerm[], now = Date.now()): ExamTerm | null {
-  return terms.find((term) => now >= new Date(term.startsAt).getTime() && now <= new Date(term.endsAt).getTime()) ?? null;
+  return terms.find((term) => now >= new Date(term.startsAt).getTime() && now < new Date(term.endsAt).getTime()) ?? null;
 }
 export function nextTerm(terms: ExamTerm[], now = Date.now()): ExamTerm | null {
   return terms.filter((term) => new Date(term.startsAt).getTime() > now).sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())[0] ?? null;
@@ -74,6 +78,22 @@ export async function calendarRequest<T>(path: string, init?: RequestInit): Prom
       WAVE_WINDOW_CONFLICTS_WITH_SESSIONS: 'Khung đợt mới sẽ làm ca nháp, đã lên lịch hoặc đang thi nằm ngoài đợt.',
       TERM_NOT_FOUND: 'Không tìm thấy kỳ học.',
       WAVE_NOT_FOUND: 'Không tìm thấy đợt thi.',
+      SLOT_NOT_FOUND: 'Không tìm thấy ca thi.',
+      SLOT_ALREADY_EXISTS: 'Số ca này đã được dùng trong ngày ở đợt thi.',
+      SLOT_IN_USE: 'Ca đã được dùng để xếp phiên nên không thể sửa hoặc xóa.',
+      SLOT_OUTSIDE_WAVE_WINDOW: 'Khung ca phải nằm trong thời gian của đợt thi.',
+      SLOT_TIME_MUST_MATCH_EXAM_DATE: 'Giờ bắt đầu và kết thúc phải thuộc đúng ngày thi đã chọn.',
+      SUBJECT_CODE_ALREADY_EXISTS: 'Mã môn đã tồn tại.',
+      SUBJECT_NOT_FOUND: 'Không tìm thấy môn đang hoạt động.',
+      SUBJECT_ALREADY_IN_WAVE: 'Môn đã có trong đợt này.',
+      WAVE_SUBJECT_IN_USE: 'Môn đã được dùng trong ca thi, không thể gỡ khỏi đợt.',
+      ROOM_CODE_ALREADY_EXISTS: 'Mã phòng đã tồn tại.',
+      ROOM_NOT_FOUND: 'Không tìm thấy phòng đang hoạt động.',
+      ROOM_ALREADY_IN_WAVE: 'Phòng đã có trong đợt này.',
+      WAVE_ROOM_IN_USE: 'Phòng đã được dùng trong ca thi, không thể gỡ khỏi đợt.',
+      ACTIVE_STUDENT_NOT_FOUND: 'Không tìm thấy tài khoản sinh viên đang hoạt động.',
+      STUDENT_ALREADY_IN_WAVE: 'Sinh viên đã có trong đợt này.',
+      WAVE_STUDENT_IN_USE: 'Sinh viên đã được xếp vào phiên trong đợt, không thể gỡ khỏi danh sách.',
       TERM_WAVE_MISMATCH: 'Đợt thi không thuộc kỳ đã chọn.',
       SESSION_OR_EXAM_CODE_ALREADY_EXISTS: 'Session code or exam code is already in use.',
       INVALID_EXAM_CODE_FORMAT: 'Use TERM_WAVE_YYYYDDMM, with _001 for another session on the same day.',

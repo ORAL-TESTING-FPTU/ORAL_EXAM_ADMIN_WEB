@@ -1,0 +1,78 @@
+{
+  "fixture": "module-a-b3w",
+  "version": 1,
+  "timezone": "Asia/Ho_Chi_Minh",
+  "description": "Đợt ba ngày, hai phiên song song ở hai phòng, nhiều giám thị, một sinh viên thi hai ngày khác nhau và một sinh viên ngoài đợt.",
+  "ids": {
+    "termId": "b3000000-0000-4000-8000-000000000001",
+    "waveId": "b3000000-0000-4000-8000-000000000002",
+    "subjectId": "b3000000-0000-4000-8000-000000000003",
+    "room301Id": "b3000000-0000-4000-8000-000000000004",
+    "room302Id": "b3000000-0000-4000-8000-000000000005",
+    "studentAId": "b3000000-0000-4000-8000-000000000006",
+    "studentBId": "b3000000-0000-4000-8000-000000000007",
+    "studentOutsideId": "b3000000-0000-4000-8000-000000000008",
+    "slotDay1Id": "b3000000-0000-4000-8000-000000000009",
+    "sessionRoom301Id": "b3000000-0000-4000-8000-00000000000a",
+    "sessionRoom302Id": "b3000000-0000-4000-8000-00000000000b",
+    "sessionCandidateAId": "b3000000-0000-4000-8000-00000000000c",
+    "sessionCandidateBId": "b3000000-0000-4000-8000-00000000000d",
+    "sessionCandidateASecondId": "b3000000-0000-4000-8000-00000000000f",
+    "sessionRoom301Day2Id": "b3000000-0000-4000-8000-000000000010",
+    "proctorOneId": "b3000000-0000-4000-8000-000000000011",
+    "proctorTwoId": "b3000000-0000-4000-8000-000000000012",
+    "proctorThreeId": "b3000000-0000-4000-8000-000000000014"
+  },
+  "term": {
+    "id": "b3000000-0000-4000-8000-000000000001",
+    "code": "SP27",
+    "name": "Spring 2027",
+    "startsAt": "2027-01-05T00:00:00+07:00",
+    "endsAt": "2027-04-25T23:59:59+07:00"
+  },
+  "wave": {
+    "id": "b3000000-0000-4000-8000-000000000002",
+    "termId": "b3000000-0000-4000-8000-000000000001",
+    "code": "B3W",
+    "name": "B3W oral exam",
+    "startsAt": "2027-03-15T00:00:00+07:00",
+    "endsAt": "2027-03-17T23:59:59+07:00",
+    "subjects": ["b3000000-0000-4000-8000-000000000003"],
+    "rooms": ["b3000000-0000-4000-8000-000000000004", "b3000000-0000-4000-8000-000000000005"],
+    "students": ["b3000000-0000-4000-8000-000000000006", "b3000000-0000-4000-8000-000000000007"]
+  },
+  "students": [
+    {"id": "b3000000-0000-4000-8000-000000000006", "studentCode": "DE170001", "fullName": "B3W Student A", "waveMember": true},
+    {"id": "b3000000-0000-4000-8000-000000000007", "studentCode": "DE170002", "fullName": "B3W Student B", "waveMember": true},
+    {"id": "b3000000-0000-4000-8000-000000000008", "studentCode": "DE170003", "fullName": "Outside Wave Student", "waveMember": false}
+  ],
+  "proctors": [
+    {"id": "b3000000-0000-4000-8000-000000000011", "fullName": "B3W Proctor One", "registeredSlotIds": ["b3000000-0000-4000-8000-000000000009", "b3000000-0000-4000-8000-00000000000e"]},
+    {"id": "b3000000-0000-4000-8000-000000000012", "fullName": "B3W Proctor Two", "registeredSlotIds": ["b3000000-0000-4000-8000-000000000009"]},
+    {"id": "b3000000-0000-4000-8000-000000000014", "fullName": "B3W Proctor Three", "registeredSlotIds": ["b3000000-0000-4000-8000-000000000009"]}
+  ],
+  "slots": [
+    {"id": "b3000000-0000-4000-8000-000000000009", "waveId": "b3000000-0000-4000-8000-000000000002", "examDate": "2027-03-15", "slotNo": 2, "startsAt": "2027-03-15T09:00:00+07:00", "endsAt": "2027-03-15T11:00:00+07:00"},
+    {"id": "b3000000-0000-4000-8000-00000000000e", "waveId": "b3000000-0000-4000-8000-000000000002", "examDate": "2027-03-16", "slotNo": 2, "startsAt": "2027-03-16T09:00:00+07:00", "endsAt": "2027-03-16T11:00:00+07:00"},
+    {"id": "b3000000-0000-4000-8000-000000000013", "waveId": "b3000000-0000-4000-8000-000000000002", "examDate": "2027-03-17", "slotNo": 2, "startsAt": "2027-03-17T09:00:00+07:00", "endsAt": "2027-03-17T11:00:00+07:00"}
+  ],
+  "sessions": [
+    {"id": "b3000000-0000-4000-8000-00000000000a", "waveId": "b3000000-0000-4000-8000-000000000002", "slotId": "b3000000-0000-4000-8000-000000000009", "subjectId": "b3000000-0000-4000-8000-000000000003", "roomId": "b3000000-0000-4000-8000-000000000004", "room": "P.301", "status": "SCHEDULED", "startsAt": "2027-03-15T09:00:00+07:00", "endsAt": "2027-03-15T11:00:00+07:00", "proctorIds": ["b3000000-0000-4000-8000-000000000011"]},
+    {"id": "b3000000-0000-4000-8000-00000000000b", "waveId": "b3000000-0000-4000-8000-000000000002", "slotId": "b3000000-0000-4000-8000-000000000009", "subjectId": "b3000000-0000-4000-8000-000000000003", "roomId": "b3000000-0000-4000-8000-000000000005", "room": "P.302", "status": "SCHEDULED", "startsAt": "2027-03-15T09:00:00+07:00", "endsAt": "2027-03-15T11:00:00+07:00", "proctorIds": ["b3000000-0000-4000-8000-000000000012", "b3000000-0000-4000-8000-000000000014"]},
+    {"id": "b3000000-0000-4000-8000-000000000010", "waveId": "b3000000-0000-4000-8000-000000000002", "slotId": "b3000000-0000-4000-8000-00000000000e", "subjectId": "b3000000-0000-4000-8000-000000000003", "roomId": "b3000000-0000-4000-8000-000000000004", "room": "P.301", "status": "SCHEDULED", "startsAt": "2027-03-16T09:00:00+07:00", "endsAt": "2027-03-16T11:00:00+07:00", "proctorIds": ["b3000000-0000-4000-8000-000000000011"]}
+  ],
+  "sessionCandidates": [
+    {"id": "b3000000-0000-4000-8000-00000000000c", "sessionId": "b3000000-0000-4000-8000-00000000000a", "studentId": "b3000000-0000-4000-8000-000000000006", "candidateRef": "DE170001", "attendanceStatus": "PENDING", "participationStatus": "ASSIGNED"},
+    {"id": "b3000000-0000-4000-8000-00000000000d", "sessionId": "b3000000-0000-4000-8000-00000000000b", "studentId": "b3000000-0000-4000-8000-000000000007", "candidateRef": "DE170002", "attendanceStatus": "PENDING", "participationStatus": "ASSIGNED"},
+    {"id": "b3000000-0000-4000-8000-00000000000f", "sessionId": "b3000000-0000-4000-8000-000000000010", "studentId": "b3000000-0000-4000-8000-000000000006", "candidateRef": "DE170001", "attendanceStatus": "PENDING", "participationStatus": "ASSIGNED"}
+  ],
+  "expected": {
+    "sameSlotDifferentRoomsAllowed": true,
+    "sameStudentMaySitDifferentDays": true,
+    "multipleProctorsMayShareOneSession": true,
+    "outsideStudentCanBeResolvedAsWaveMember": false,
+    "proctorMustBelongToSessionSlot": true,
+    "sessionCandidateIdsAreStable": true,
+    "participationStatuses": ["ASSIGNED", "IN_PROGRESS", "SUBMITTED", "NOT_SUBMITTED", "ABSENT", "CANCELLED"]
+  }
+}
