@@ -106,6 +106,7 @@ type CandidateRecordings = {
 type MonitorFilter = 'all' | CandidateProgress['examStatus'] | 'late' | 'missing';
 type Session = {
   id: string; code: string; name: string; subject: string; startsAt: string; endsAt: string;
+  subjectCode?: string | null; subjectId?: string | null; slotId?: string | null; slotNo?: number | null; examComponent?: 'FE' | 'PE' | null; room?: string | null;
 
   lateUploadGraceSeconds?: number;
   examCode: string | null; previousExamCode: string | null; formSourceId: string | null; examRevisionNo: number | null;
@@ -318,7 +319,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       STUDENT_ALREADY_IN_SESSION: 'Tài khoản sinh viên đã được gắn với ca này.',
       STUDENT_NOT_IN_WAVE: 'Sinh viên chưa được thêm vào danh sách của đợt thi.',
       SESSION_REQUIRES_PROCTOR: 'Phân công ít nhất một giám thị trước khi mở phiên.',
+      SESSION_REQUIRES_CANDIDATE: 'Thêm ít nhất một thí sinh vào ca trước khi bắt đầu.',
       EXAM_PACKAGE_NOT_IMPORTED: 'Nạp đề thi hợp lệ trước khi mở phiên.',
+      EXAM_BANK_NO_UNUSED_FORM: 'Kho đề môn này đã hết đề chưa dùng cho phần thi này. Hãy nhập thêm đề đã duyệt.',
+      EXAM_BANK_SLOT_NOT_PLANNED: 'Ca này chưa có nhóm đề. Mở kho đề của môn và chọn Chia đề theo ca.',
+      EXAM_BANK_EMPTY_ROSTER: 'Phiên chưa có danh sách sinh viên để phát đề.',
+      EXAM_BANK_MANAGED_SESSION: 'Phiên này tự lấy đề từ kho của môn khi mở.',
       EXAM_PACKAGE_INVALID: 'Gói đề không hợp lệ hoặc chưa có câu hỏi để thi.',
       PROCTOR_NOT_REGISTERED_FOR_SLOT: 'Giám thị chưa đăng ký ca này.',
       PROCTOR_HAS_OVERLAPPING_SESSION: 'Giám thị đã được xếp vào phiên khác bị trùng giờ.',
@@ -679,6 +685,7 @@ export default function AdminDashboard() {
   }, [reentryCandidate, reentrySubmitting]);
 
   const selected = sessions.find((item) => item.id === selectedId) ?? sessions[0] ?? null;
+  const selectedUsesExamBank = Boolean(selected?.slotId && selected.subjectId);
   useEffect(() => {
     const timer = window.setInterval(() => setClientNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -1107,7 +1114,7 @@ export default function AdminDashboard() {
     const data = new FormData(form);
     const body: Record<string, unknown> = {
       ...Object.fromEntries(data.entries()),
-      formSourceId: String(data.get('formSourceId') ?? '').trim() || null,
+      ...(!selectedUsesExamBank && { formSourceId: String(data.get('formSourceId') ?? '').trim() || null }),
     };
     body.startsAt = new Date(String(body.startsAt)).toISOString();
     body.endsAt = new Date(String(body.endsAt)).toISOString();
@@ -1377,23 +1384,27 @@ export default function AdminDashboard() {
                   {detailTab === 'config' ? <div id="detail-panel-config" className="detail-tab-panel" role="tabpanel" aria-labelledby="detail-tab-config">
                   <div className="detail-facts"><div><small>THỜI GIAN</small><strong>{dateLabel(selected.startsAt)} – {new Date(selected.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</strong></div><div><small>MÃ ĐỀ</small><strong>{selected.examCode || 'Chưa có mã đề'}</strong></div><div className="detail-facts-actions">
                     {canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <>
-                      {selected.status === 'DRAFT' ? <button className="button primary" disabled={busy || !selectedScheduleValid} title={!selectedScheduleValid ? 'Lịch ca không hợp lệ; hãy chỉnh sửa trước khi lên lịch' : 'Đưa lên lịch'} onClick={() => void updateStatus('SCHEDULED')}>Đưa lên lịch</button> : <button className="button primary session-action-button" disabled={busy || !selectedStartAllowed} title={!selectedScheduleValid ? 'Lịch ca không hợp lệ; hãy chỉnh sửa trước khi bắt đầu' : !selectedStartAllowed ? 'Chỉ bắt đầu trong khoảng giờ đã lên lịch' : 'Bắt đầu ca thi'} onClick={() => void updateStatus('IN_PROGRESS')}>Bắt đầu ca</button>}
+                      {selected.status === 'DRAFT' ? <button className="button primary" disabled={busy || !selectedScheduleValid} title={!selectedScheduleValid ? 'Lịch ca không hợp lệ; hãy chỉnh sửa trước khi lên lịch' : 'Đưa lên lịch'} onClick={() => void updateStatus('SCHEDULED')}>Đưa lên lịch</button> : <button className="button primary session-action-button" disabled={busy || !selectedStartAllowed || selected.candidates.length === 0} title={selected.candidates.length === 0 ? 'Thêm ít nhất một thí sinh vào ca trước khi bắt đầu' : !selectedScheduleValid ? 'Lịch ca không hợp lệ; hãy chỉnh sửa trước khi bắt đầu' : !selectedStartAllowed ? 'Chỉ bắt đầu trong khoảng giờ đã lên lịch' : 'Bắt đầu ca thi'} onClick={() => void updateStatus('IN_PROGRESS')}>Bắt đầu ca</button>}
                       <button className="button danger-quiet" disabled={busy} title="Hủy ca thi" onClick={() => void updateStatus('CANCELLED')}>Hủy ca</button>
                     </> : null}
                     {canOperateExams(user.role) && selected.status === 'IN_PROGRESS' ? <button className="button primary session-action-button" disabled={busy} title="Kết thúc ca thi" onClick={() => void updateStatus('COMPLETED')}>Kết thúc ca</button> : null}
                   </div></div>
                   {canOperateExams(user.role) ? <div className={`exam-import-panel ${selected.examRevisionNo ? 'is-loaded' : 'is-empty'}`}>
-                    <div className="exam-import-copy"><strong><i aria-hidden="true" />{selected.examRevisionNo ? 'Đề đã nạp thành công' : 'Chưa nạp đề'}</strong>{selected.examRevisionNo ? <span>Revision {selected.examRevisionNo} · {selected.examChecksum?.slice(0, 12)}… · {selected.examImportedAt ? dateLabel(selected.examImportedAt) : ''}</span> : <span>{selected.formSourceId ? `Nguồn ${selected.formSourceId} đã lưu — bấm tải để nạp và ghim đề.` : 'Nhập mã nguồn đề rồi lưu để bắt đầu nạp.'}</span>}</div>
+                    <div className="exam-import-copy"><strong><i aria-hidden="true" />{selectedUsesExamBank ? 'Kho đề của môn' : selected.examRevisionNo ? 'Đề đã nạp thành công' : 'Chưa nạp đề'}</strong>{selectedUsesExamBank && ['DRAFT', 'SCHEDULED'].includes(selected.status)
+                      ? <span>Phiên tự lấy đề từ kho của môn trong đợt khi mở ca.</span>
+                      : selected.examRevisionNo ? <span>{selected.formSourceId} · Phiên bản {selected.examRevisionNo}</span>
+                      : <span>Nhập mã nguồn đề rồi lưu để bắt đầu nạp.</span>}</div>
                     <div className="exam-import-actions">
                       {selected.examRevisionNo ? <Link className="button secondary" href={`/sessions/${selected.id}/exam`}>Xem đề đã nạp</Link> : null}
-                      {selected.status === 'DRAFT' || selected.status === 'SCHEDULED' ? <button className="button secondary" type="button" disabled={busy || !selected.formSourceId} title={!selected.formSourceId ? 'Nhập và lưu mã nguồn đề trước khi tải' : 'Tải và ghim đề từ kho'} onClick={() => void importExamPackage()}>{importingExam ? 'Đang tải đề…' : selected.examRevisionNo ? 'Tải bản duyệt mới' : 'Tải đề từ kho'}</button> : <span className="exam-import-locked">Ca đã bắt đầu</span>}
+                      {!selectedUsesExamBank && ['DRAFT', 'SCHEDULED'].includes(selected.status) ? <button className="button secondary" type="button" disabled={busy || !selected.formSourceId} title={!selected.formSourceId ? 'Nhập và lưu mã nguồn đề trước khi tải' : 'Tải và ghim đề từ kho'} onClick={() => void importExamPackage()}>{importingExam ? 'Đang tải đề…' : selected.examRevisionNo ? 'Tải bản duyệt mới' : 'Tải đề từ kho'}</button> : null}
                     </div>
                   </div> : null}
                   {canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <form key={selected.id} className="form-grid edit-form" onSubmit={(event) => void updateSession(event)}>
                     <div className="edit-form-heading"><strong>Thông tin cấu hình</strong><small>Cập nhật thông tin và thời gian của ca thi.</small></div>
                     <div className="edit-form-fields">
                       <label>Mã phiên<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
-                      <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>M&#227; &#273;&#7873;<input name="examCode" required defaultValue={selected.examCode ?? ''} autoComplete="off" /><small>G&#7907;i &#253; theo ng&#224;y thi; c&#243; th&#7875; s&#7917;a. K&#7923;, &#273;&#7907;t v&#224; ng&#224;y ph&#7843;i kh&#7899;p.</small></label><label>Mã nguồn đề<FormSourceAutocomplete name="formSourceId" defaultValue={selected.formSourceId ?? ""} placeholder="Mã đề, môn hoặc tên đề public…" /><small>Mã nguồn trong kho đề; lưu rồi bấm "Tải đề từ kho" phía trên.</small></label>
+                      <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>M&#227; &#273;&#7873;<input name="examCode" required defaultValue={selected.examCode ?? ''} autoComplete="off" /><small>G&#7907;i &#253; theo ng&#224;y thi; c&#243; th&#7875; s&#7917;a. K&#7923;, &#273;&#7907;t v&#224; ng&#224;y ph&#7843;i kh&#7899;p.</small></label>
+                      {!selectedUsesExamBank && <label>Mã nguồn đề<FormSourceAutocomplete name="formSourceId" defaultValue={selected.formSourceId ?? ''} placeholder="Mã đề, môn hoặc tên đề public…" /></label>}
                       <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.startsAt))} /></label><label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.endsAt))} /></label>
 
                       <label>Gia h&#7841;n t&#7843;i audio (gi&#226;y)<input name="lateUploadGraceSeconds" type="number" min={0} max={3600} step={30} defaultValue={selected.lateUploadGraceSeconds ?? 0} /><small>M&#225;y ch&#7911; gi&#7899;i h&#7841;n t&#7889;i &#273;a b&#7857;ng 10% th&#7901;i l&#432;&#7907;ng ca thi.</small></label>
@@ -1749,7 +1760,9 @@ export default function AdminDashboard() {
                       </header>
                       <div className="session-create-fields session-create-fields-two">
                         <label>M&#227; &#273;&#7873;<span className="session-input"><LuFileText aria-hidden="true" /><input name="examCode" required value={sessionDraft.examCode || draftExamCodeSuggestion} onChange={(event) => { examCodeTouched.current = true; setSessionDraft((draft) => ({ ...draft, examCode: event.target.value })); }} autoComplete="off" /></span><small>M&#227; g&#7907;i &#253; theo ng&#224;y thi (YYYYDDMM); b&#7841;n c&#243; th&#7875; s&#7917;a. Ca tr&#249;ng ng&#224;y d&#249;ng h&#7853;u t&#7889; _001, _002.</small></label>
-                      <label className="session-source-label">Mã nguồn đề trong kho (tùy chọn)<span className="session-source-control"><span className="session-input"><LuClipboardList aria-hidden="true" /><FormSourceAutocomplete name="formSourceId" className="session-source-autocomplete" placeholder="Mã đề, môn hoặc tên đề public…" /></span></span></label>
+                        {sessionPlacementSelection.slotId && sessionPlacementSelection.subjectId
+                          ? <p className="session-step-hint"><LuBookOpen aria-hidden="true" /><span>Đề được lấy từ kho của môn trong đợt khi mở ca.</span></p>
+                          : <label className="session-source-label">Mã nguồn đề trong kho (tùy chọn)<FormSourceAutocomplete name="formSourceId" className="session-source-autocomplete" /></label>}
                       </div>
                       <p className="session-step-hint"><LuCircleCheck aria-hidden="true" /><span><strong>Nguồn đề là tùy chọn.</strong> Nếu nhập mã nguồn đề, đề sẽ được nạp và ghim ngay khi tạo ca — không cần tải lại trong chi tiết.</span></p>
                     </section>

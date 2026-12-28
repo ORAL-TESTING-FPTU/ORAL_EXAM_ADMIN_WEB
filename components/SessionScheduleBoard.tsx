@@ -1,11 +1,15 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { LuCalendarDays, LuChevronLeft, LuChevronRight, LuClock, LuUsers } from 'react-icons/lu';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { LuCalendarDays, LuChevronLeft, LuChevronRight, LuClock, LuSearch, LuUsers, LuX } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
+import { Button } from './ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
+import { Input } from './ui/input';
 
 export type ScheduleSession = {
   id: string; code: string; name: string; subject: string;
+  subjectCode?: string | null; slotId?: string | null; slotNo?: number | null; examComponent?: 'FE' | 'PE' | null; room?: string | null;
   startsAt: string; endsAt: string; examCode: string | null; status: string;
   candidates: unknown[];
   term: { code: string } | null;
@@ -20,6 +24,8 @@ type SessionScheduleBoardProps = {
 };
 
 const TZ = 'Asia/Ho_Chi_Minh';
+const ROOM_PREVIEW_LIMIT = 3;
+const ROOM_PAGE_SIZE = 8;
 const dayKeyFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
 const timeFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
 const dayShortFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: '2-digit', month: '2-digit' });
@@ -62,10 +68,28 @@ function timeLabel(value: string) {
 
 type PlacedSession = { session: ScheduleSession; day: string; minutes: number; startLabel: string; endLabel: string };
 
+function groupSessions(items: PlacedSession[]) {
+  const groups = new Map<string, PlacedSession[]>();
+  for (const item of items) {
+    const { session } = item;
+    const key = session.slotId && session.subjectCode
+      ? JSON.stringify([session.slotId, session.subjectCode, session.examComponent, session.status, session.startsAt, session.endsAt])
+      : session.id;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return [...groups.values()];
+}
+
 export default function SessionScheduleBoard({ sessions, now, disabled = false, onOpen }: SessionScheduleBoardProps) {
   const todayKey = dayKey(now);
   const [weekAnchor, setWeekAnchor] = useState('');
   const [expandedCells, setExpandedCells] = useState<Set<string>>(new Set());
+  const [openRooms, setOpenRooms] = useState<PlacedSession[] | null>(null);
+  const [roomQuery, setRoomQuery] = useState('');
+  const [roomPage, setRoomPage] = useState(1);
+  const roomTrigger = useRef<HTMLButtonElement | null>(null);
 
   const placed = useMemo<PlacedSession[]>(() => sessions
     .map((session) => ({
@@ -98,13 +122,7 @@ export default function SessionScheduleBoard({ sessions, now, disabled = false, 
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(anchor, index)), [anchor]);
   const weekSessions = placed.filter((item) => item.day >= days[0] && item.day <= days[6]);
 
-  const activeBands = useMemo(() => {
-    const used = BANDS.map((band) => weekSessions.some((item) => item.minutes >= band.from && item.minutes < band.to));
-    const first = used.indexOf(true);
-    if (first === -1) return [];
-    const last = used.lastIndexOf(true);
-    return BANDS.slice(first, last + 1);
-  }, [weekSessions]);
+  const activeBands = BANDS.filter((band) => weekSessions.some((item) => item.minutes >= band.from && item.minutes < band.to));
 
   const cellSessions = (bandKey: string, day: string) => {
     const band = BANDS.find((item) => item.key === bandKey);
@@ -128,37 +146,111 @@ export default function SessionScheduleBoard({ sessions, now, disabled = false, 
     });
   }
 
-  function renderCard(item: PlacedSession) {
+  function renderRoom({ session }: PlacedSession, inDialog = false) {
+    const statusText = STATUS_LABELS[session.status] ?? session.status;
+    const description = [session.subject, session.subjectCode, session.examComponent,
+      session.room, session.code, statusText, `${session.candidates.length} thí sinh`].filter(Boolean).join(', ');
+    return <Button key={session.id} variant="ghost" size="sm" type="button" className="schedule-room-button"
+      disabled={disabled} onClick={() => { roomTrigger.current = null; setOpenRooms(null); onOpen(session.id); }}
+      aria-label={description} title={description}>
+      <strong className="schedule-room-label">{session.room || session.code}</strong>
+      {session.room || inDialog ? <span className="schedule-card-code">{session.code}</span> : null}
+      <span className="schedule-card-count">{!inDialog && <LuUsers aria-hidden="true" />}{session.candidates.length.toLocaleString('vi-VN')}</span>
+      {inDialog && <LuChevronRight className="schedule-room-row-arrow" aria-hidden="true" />}
+    </Button>;
+  }
+
+  function renderCard(group: PlacedSession[]) {
+    const [item] = group;
     const { session } = item;
     const status = session.status.toLowerCase();
-    const scope = session.term ? `${session.term.code}${session.wave ? ` · ${session.wave.code}` : ''}` : '';
     const statusText = STATUS_LABELS[session.status] ?? session.status;
+    const subjectName = session.subject.trim() || session.name;
+    const slotLabel = session.slotNo != null ? `Ca ${String(session.slotNo).padStart(2, '0')}` : null;
+    const timeRange = `${item.startLabel} – ${item.endLabel}`;
+    const subjectCode = session.subjectCode ? `Mã môn ${session.subjectCode}` : null;
+    const part = session.examComponent ? `Phần ${session.examComponent}` : null;
     return (
-      <button
-        key={session.id}
-        type="button"
-        className={`schedule-card status-${status}`}
-        disabled={disabled}
-        onClick={() => onOpen(session.id)}
-        title={`${session.code} · ${session.name}${scope ? ` · ${scope}` : ''} · ${statusText}${session.examCode ? ` · ${session.examCode}` : ''}`}
-        aria-label={`${session.code}, ${item.startLabel} – ${item.endLabel}, ${statusText}, ${session.candidates.length} thí sinh`}
-      >
+      <article key={session.id} className={`schedule-card status-${status}`}>
         <span className="schedule-card-head">
-          <i className="schedule-card-dot" aria-hidden="true" />
-          <strong>{session.code}</strong>
-          {session.wave || session.term ? <span className="schedule-card-wave">{session.wave?.code ?? session.term?.code}</span> : null}
+          <i className="schedule-card-dot" aria-hidden="true" title={statusText} />
+          <span className="schedule-card-time">{slotLabel ? <strong>{slotLabel}</strong> : <LuClock aria-hidden="true" />}{timeRange}</span>
         </span>
-        <span className="schedule-card-time">
-          <LuClock aria-hidden="true" />{item.startLabel} – {item.endLabel}
-          <span className="schedule-card-count" title={`${session.candidates.length.toLocaleString('vi-VN')} thí sinh`}><LuUsers aria-hidden="true" />{session.candidates.length.toLocaleString('vi-VN')}</span>
-        </span>
-        <span className="schedule-card-name">{session.subject} · {session.name}</span>
-      </button>
+        <strong className="schedule-card-name">{subjectName}</strong>
+        {subjectCode || part ? <span className="schedule-card-tags">
+          {subjectCode ? <span className="schedule-card-subject-code" title={subjectCode}>{session.subjectCode}</span> : null}
+          {part ? <span className="schedule-card-part" title={part}>{session.examComponent}</span> : null}
+        </span> : null}
+        <div className="schedule-card-rooms">
+          {group.slice(0, ROOM_PREVIEW_LIMIT).map((entry) => renderRoom(entry))}
+          {group.length > ROOM_PREVIEW_LIMIT ? <Button variant="ghost" size="sm" type="button" className="schedule-room-more"
+            aria-haspopup="dialog" onClick={(event) => {
+              roomTrigger.current = event.currentTarget;
+              setRoomQuery('');
+              setRoomPage(1);
+              setOpenRooms(group);
+            }}>Xem tất cả {group.length} phòng</Button> : null}
+        </div>
+      </article>
     );
   }
 
+  const roomGroup = openRooms?.[0];
+  const normalizedRoomQuery = roomQuery.trim().toLowerCase();
+  const matchingRooms = openRooms?.filter(({ session }) =>
+    [session.room, session.code].some((value) => value?.toLowerCase().includes(normalizedRoomQuery))) ?? [];
+  const pageCount = Math.max(1, Math.ceil(matchingRooms.length / ROOM_PAGE_SIZE));
+  const currentRoomPage = Math.min(roomPage, pageCount);
+  const roomOffset = (currentRoomPage - 1) * ROOM_PAGE_SIZE;
+  const visibleRooms = matchingRooms.slice(roomOffset, roomOffset + ROOM_PAGE_SIZE);
+
   return (
     <div className="schedule-board">
+      <Dialog open={openRooms !== null} onOpenChange={(open) => { if (!open) setOpenRooms(null); }}>
+        <DialogContent className="schedule-room-dialog" onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          roomTrigger.current?.focus();
+        }}>
+          {roomGroup ? <>
+            <header className="create-modal-head">
+              <div className="create-modal-heading">
+                <DialogTitle>{roomGroup.session.subject || roomGroup.session.name}</DialogTitle>
+                <DialogDescription className="schedule-room-dialog-summary">
+                  {[roomGroup.session.subjectCode, roomGroup.session.examComponent,
+                    roomGroup.session.slotNo != null && `Ca ${String(roomGroup.session.slotNo).padStart(2, '0')}`,
+                    `${roomGroup.startLabel}–${roomGroup.endLabel}`, dayFullFmt.format(new Date(roomGroup.session.startsAt)),
+                    `${openRooms?.length} phòng`].filter(Boolean).join(' · ')}
+                </DialogDescription>
+              </div>
+              <DialogClose asChild><Button variant="ghost" size="icon" type="button" aria-label="Đóng danh sách phòng"><LuX aria-hidden="true" /></Button></DialogClose>
+            </header>
+            <div className="schedule-room-dialog-filter">
+              <LuSearch aria-hidden="true" />
+              <Input type="search" aria-label="Tìm trong danh sách phòng" placeholder="Tìm mã phòng hoặc mã phiên" value={roomQuery}
+                onChange={(event) => { setRoomQuery(event.target.value); setRoomPage(1); }} />
+            </div>
+            <div className="schedule-room-dialog-table">
+              <div className="schedule-room-dialog-columns" aria-hidden="true">
+                <span>Phòng</span><span>Mã phiên</span><span>Thí sinh</span>
+              </div>
+              <div className="schedule-room-dialog-list">
+                {visibleRooms.length ? visibleRooms.map((entry) => renderRoom(entry, true)) : <p role="status">Không có phòng hoặc phiên phù hợp.</p>}
+              </div>
+            </div>
+            <footer className="schedule-room-dialog-footer">
+              <span aria-live="polite">{matchingRooms.length
+                ? `${roomOffset + 1}–${roomOffset + visibleRooms.length} / ${matchingRooms.length} phòng` : '0 phòng phù hợp'}</span>
+              {pageCount > 1 && <nav aria-label="Phân trang phòng thi">
+                <Button variant="outline" size="icon" type="button" aria-label="Trang phòng trước"
+                  disabled={currentRoomPage === 1} onClick={() => setRoomPage(currentRoomPage - 1)}><LuChevronLeft aria-hidden="true" /></Button>
+                <span>{currentRoomPage} / {pageCount}</span>
+                <Button variant="outline" size="icon" type="button" aria-label="Trang phòng sau"
+                  disabled={currentRoomPage === pageCount} onClick={() => setRoomPage(currentRoomPage + 1)}><LuChevronRight aria-hidden="true" /></Button>
+              </nav>}
+            </footer>
+          </> : null}
+        </DialogContent>
+      </Dialog>
       <div className="schedule-toolbar">
         <div className="schedule-week-nav">
           <button type="button" className="schedule-nav-button" aria-label="Tuần trước" onClick={() => setWeekAnchor(addDays(anchor, -7))}><LuChevronLeft aria-hidden="true" /></button>
@@ -199,7 +291,7 @@ export default function SessionScheduleBoard({ sessions, now, disabled = false, 
                 <Fragment key={band.key}>
                   <div className="schedule-band" role="rowheader"><strong>{band.label}</strong><small>{band.range}</small></div>
                   {days.map((day) => {
-                    const items = cellSessions(band.key, day);
+                    const items = groupSessions(cellSessions(band.key, day));
                     const cellKey = `${band.key}-${day}`;
                     const expanded = expandedCells.has(cellKey);
                     const shown = expanded ? items : items.slice(0, 3);
@@ -207,10 +299,10 @@ export default function SessionScheduleBoard({ sessions, now, disabled = false, 
                       <div key={cellKey} role="gridcell" className={`schedule-cell${day === todayKey ? ' today' : ''}${items.length ? '' : ' empty'}`}>
                         {items.length ? (
                           <>
-                            <div className={`schedule-cell-list${expanded ? ' expanded' : ''}`}>{shown.map(renderCard)}</div>
+                            <div className="schedule-cell-list">{shown.map(renderCard)}</div>
                             {items.length > 3 ? (
                               <button type="button" className="schedule-cell-more" aria-expanded={expanded} onClick={() => toggleCell(cellKey)}>
-                                {expanded ? 'Thu gọn' : `+${items.length - 3} ca khác`}
+                                {expanded ? 'Thu gọn' : `+${items.length - 3} mục khác`}
                               </button>
                             ) : null}
                           </>
@@ -229,14 +321,14 @@ export default function SessionScheduleBoard({ sessions, now, disabled = false, 
               return (
                 <section key={day} className={`schedule-agenda-day${day === todayKey ? ' today' : ''}`}>
                   <header><strong>{DAY_NAMES[index]} · {dayShortFmt.format(keyToDate(day))}</strong>{day === todayKey ? <em>Hôm nay</em> : null}<small>{items.length} ca</small></header>
-                  <div className="schedule-agenda-cards">{items.map(renderCard)}</div>
+                  <div className="schedule-agenda-cards">{groupSessions(items).map(renderCard)}</div>
                 </section>
               );
             })}
           </div>
           <div className="schedule-foot">
             <span><strong>{weekSessions.length.toLocaleString('vi-VN')}</strong> ca trong tuần · <strong>{sessions.length.toLocaleString('vi-VN')}</strong> ca theo bộ lọc</span>
-            <span className="schedule-foot-hint">Nhấn vào một ca để mở chi tiết điều hành.</span>
+            <span className="schedule-foot-hint">Chọn một phòng để mở chi tiết phiên thi.</span>
           </div>
         </>
       ) : (

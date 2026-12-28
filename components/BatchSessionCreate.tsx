@@ -5,7 +5,6 @@ import { examChoices } from './exam-parts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LuCalendarDays, LuChevronDown, LuEye, LuLayers, LuPlus, LuSettings2, LuTriangleAlert, LuX } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
-import FormSourceAutocomplete from './FormSourceAutocomplete';
 import { type ExamSlot, type ExamTerm, type ExamWave, calendarRequest, currentTerm, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 import { examCodeBase, examCodeSequence, nextExamCode } from './exam-code';
 
@@ -36,7 +35,6 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
   const [configuredSlots, setConfiguredSlots] = useState<ExamSlot[]>([]);
   const [roster, setRoster] = useState<WaveRoster>({ waveSubjects: [], waveRooms: [] });
   const [examCode, setExamCode] = useState('');
-  const [formSourceId, setFormSourceId] = useState('');
   const [codePrefix, setCodePrefix] = useState(initialTerm && initialWave ? `${initialTerm.code}-${initialWave.code}` : '');
   const [namePrefix, setNamePrefix] = useState(initialTerm && initialWave ? `${initialTerm.name} · Đợt ${initialWave.code}` : '');
   const [days, setDays] = useState<string[]>(initialWave ? [toDateInput(initialWave.startsAt)] : []);
@@ -151,11 +149,6 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
 
   async function submit() {
     if (!ready || !term || !wave || submitting) return;
-    const source = formSourceId.trim();
-    if (source && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(source) && !/^[A-Z0-9][A-Z0-9-]{0,19}-F(?:0[1-9]|[1-9][0-9])$/.test(source)) {
-      setError('Mã nguồn đề không hợp lệ. Dùng mã như PEN401-F04 hoặc UUID cũ.');
-      return;
-    }
     if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(codePrefix.trim())) {
       setError('Tiền tố mã ca chỉ gồm chữ, số và gạch nối, bắt đầu bằng chữ hoặc số.');
       return;
@@ -175,7 +168,6 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
           codePrefix: codePrefix.trim(),
           namePrefix: namePrefix.trim(),
           lateUploadGraceSeconds: graceSeconds,
-          ...(source ? { formSourceId: source } : {}),
           slots: usable.map(({ slotId, startsAt, endsAt }) => ({ slotId, startsAt, endsAt })),
         }),
       });
@@ -245,7 +237,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
             <label>Mã đề ca đầu<input value={examCode || suggestedExamCode} onChange={(event) => { examCodeTouched.current = true; setExamCode(event.target.value); }} placeholder="FA26_FE_20262512" autoComplete="off" /><small>Ca sau tự sinh mã theo ngày thi và thêm hậu tố nếu trùng.</small></label>
             <label>Tiền tố mã ca<input value={codePrefix} onChange={(event) => { codeTouched.current = true; setCodePrefix(event.target.value); }} placeholder="FA26-FE" autoComplete="off" /><small>Mã ca sẽ là {codePrefix.trim() || 'TIEN-TO'}-{pad3(codeStart)}, -{pad3(codeStart + 1)}…</small></label>
             <label>Tiền tố tên ca<input value={namePrefix} onChange={(event) => { nameTouched.current = true; setNamePrefix(event.target.value); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /><small>Mẫu tên ca: {namePrefix.trim() || 'Đợt thi'} · Ca 01</small></label>
-            <label>Mã nguồn đề (tùy chọn)<FormSourceAutocomplete name="formSourceId" value={formSourceId} onChange={setFormSourceId} placeholder="Mã đề, môn hoặc tên đề public…" /><small>Ghi nhận cho từng ca; nạp đề trong chi tiết ca.</small></label>
+            <p className="session-step-hint">Các phiên lấy đề từ kho của môn khi mở ca.</p>
             <label>Gia hạn tải audio (giây)<input type="number" min={0} max={3600} step={30} value={graceSeconds} onChange={(event) => setGraceSeconds(Math.max(0, Number(event.target.value) || 0))} /></label>
           </div>
         </details>

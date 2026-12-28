@@ -67,6 +67,10 @@ Mã đợt `B3W`, `B5W`, `B10W` biểu thị cửa sổ lần lượt 3, 5 và 1
 
 ## Toàn vẹn dữ liệu
 
+Kho đề gắn với từng môn trong đợt. Migration `041-wave-subject-exam-bank.sql` lưu các bản đề được duyệt từ OralBank trong `wave_subject_exam_forms`. `wave_subject_slot_exam_forms` giữ bản đã cấp cho từng ca và ràng buộc duy nhất theo nguồn đề và cặp mã môn–số đề trong cùng đợt, môn và phần thi.
+
+Migration `042-candidate-exam-variants.sql` hỗ trợ nhiều đề trong một ca. Hội đồng chia kho theo phần thi để các ca sắp tới có số đề cân bằng, ví dụ 8 đề cho 3 ca thành 3–3–2. Các phòng cùng ca dùng chung nhóm đề. Khi mở phiên, hệ thống phát ngẫu nhiên và cân bằng trong từng phòng rồi lưu một đề cho mỗi sinh viên trong `exam_candidate_form_assignments`. Đề đã cấp được giữ nguyên cho các lần truy cập và đối soát bài. Chia lại chỉ thay đổi các nhóm chưa mở. Các ca dùng cách cấp một đề chung vẫn chạy theo cấu hình hiện có.
+
 | Quy tắc | Cách thể hiện hoặc thực thi |
 | --- | --- |
 | Không trùng môn, phòng hoặc sinh viên trong danh sách của đợt. | Các khóa duy nhất trên cặp đợt và mã định danh tương ứng trong `wave_subject`, `wave_room` và `wave_student`. |

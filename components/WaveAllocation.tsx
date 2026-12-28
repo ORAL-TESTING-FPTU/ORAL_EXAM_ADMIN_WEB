@@ -8,6 +8,7 @@ import type { WaveRoster } from './ExamSessionAllocation';
 type Action = { examComponent?: 'FE' | 'PE'; subjectId: string; roomId: string; slotId: string; studentIds: string[] };
 type WavePlan = {
   fingerprint: string;
+  status: 'OPTIMAL' | 'FEASIBLE';
   actions: Action[];
   slots: { id: string; startsAt: string; endsAt: string; slotNo: number; proposed: boolean }[];
   registrationCount: number;
@@ -116,7 +117,11 @@ export default function WaveAllocation({ waveId, subjectId, roster, suggestSlots
       {plan.bySubject?.length > 1 && <div className="wave-subject-counts">
         {plan.bySubject.map((item) => <span key={item.subjectId + item.examComponent}>{subjects.get(item.subjectId)} {item.examComponent} · {item.placed}/{item.total}</span>)}
       </div>}
-      {added > 0 && <p className="session-allocation-ready">Ca hiện có xếp được {plan.configuredPlacedCount} lượt. Thêm {added} ca giúp xếp thêm {plan.placedCount - plan.configuredPlacedCount} lượt.</p>}
+      {plan.status === 'OPTIMAL' && <p className="session-allocation-ready">Phương án tối ưu trong các ca đã xét.</p>}
+      {plan.status === 'FEASIBLE' && <ul className="session-allocation-warnings">
+        <li>Phương án khả thi. Solver chưa chứng minh được đây là phương án tối ưu.</li>
+      </ul>}
+      {added > 0 && <p className="session-allocation-ready">Phương án tìm được với ca hiện có xếp {plan.configuredPlacedCount} lượt. Phương án này dùng thêm {added} ca và xếp {plan.placedCount} lượt.</p>}
       {!plan.actions.length && !plan.unassigned.length && <p className="session-allocation-ready">Tất cả lượt đăng ký đã có lịch.</p>}
       <div className="session-allocation-slots">
         {plan.slots.map((slot) => {
