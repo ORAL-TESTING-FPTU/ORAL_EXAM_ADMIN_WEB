@@ -6,10 +6,11 @@ import { LuArrowLeft, LuArrowRight, LuBookOpen, LuCheck, LuChevronDown, LuDownlo
 import * as XLSX from '@e965/xlsx';
 import writeExcelFile from 'write-excel-file/browser';
 import DropdownSelect, { type DropdownOption } from './DropdownSelect';
+import WaveSubjectExamBank from './WaveSubjectExamBank';
 import type { ExamCatalogKind } from './ExamResourceCatalog';
 import { type ExamWave, calendarRequest } from './exam-calendar';
 
-type Resource = { id: string; code: string; name: string; capacity?: number | null };
+type Resource = { id: string; code: string; name: string; capacity?: number | null; feMinutes?: number | null; peMinutes?: number | null };
 type Student = { id: string; username: string | null; email: string | null; fullName: string; isActive?: boolean };
 type SubjectStudentAssignment = { subjectId: string; studentId: string; addedAt: string; student: Student };
 type Roster = {
@@ -40,6 +41,7 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
   const [selectedId, setSelectedId] = useState('');
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [managingSubjectId, setManagingSubjectId] = useState('');
+  const [examBankSubject, setExamBankSubject] = useState<Resource | null>(null);
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [studentSearch, setStudentSearch] = useState('');
   const [studentPickerOpen, setStudentPickerOpen] = useState(false);
@@ -357,6 +359,7 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
                 <button key={key} type="button" aria-pressed={key === active} disabled={pending} onClick={() => {
                   if (active === key) return;
                   setActive(key);
+                  setExamBankSubject(null);
                   setManagingSubjectId('');
                   setSelectedStudentIds([]);
                   setStudentSearch('');
@@ -374,7 +377,10 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
             </div>
             <div className="exam-roster-body">
               {error ? <p className="flash error" role="alert">{error}</p> : null}
-              <div className="exam-roster-workspace">
+              {examBankSubject && active === 'subjects' && !managedSubject ? <div className="exam-roster-workspace exam-bank-management-layout">
+                <WaveSubjectExamBank key={examBankSubject.id} route={route} subject={examBankSubject} subjects={roster.waveSubjects}
+                  onSubjectChange={setExamBankSubject} onBusy={setPending} />
+              </div> : <div className="exam-roster-workspace">
                 <section className="exam-roster-picker" aria-label={managedSubject ? `Gán sinh viên cho ${managedSubject.name}` : `Thêm ${label}`}>
                   {managedSubject ? <>
                     <button className="exam-roster-back" type="button" disabled={pending} onClick={() => { setManagingSubjectId(''); setSelectedStudentIds([]); setStudentSearch(''); setStudentPickerOpen(false); }}><LuArrowLeft aria-hidden="true" />Môn thi</button>
@@ -476,6 +482,10 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
                         <li key={item.value}>
                           <div><strong>{item.label}</strong>{item.secondaryLabel ? <span>{item.secondaryLabel}</span> : null}</div>
                           <div className="exam-roster-row-actions">
+                          {active === 'subjects' && !managedSubject ? <button className="exam-roster-subject-manage exam-roster-bank-action" type="button" disabled={pending}
+                            onClick={() => setExamBankSubject(roster.waveSubjects.find((subject) => subject.id === item.value) ?? null)}>
+                            <LuBookOpen aria-hidden="true" /><span>Kho đề</span>
+                          </button> : null}
                           {active === 'subjects' && !managedSubject ? <button className="exam-roster-subject-manage" type="button" disabled={pending}
                             aria-label={`Quản lý sinh viên môn ${item.label}`} onClick={() => { setManagingSubjectId(item.value); setSelectedStudentIds([]); setStudentSearch(''); setStudentPickerOpen(false); setError(''); setNotice(''); }}>
                             <LuUsers aria-hidden="true" /><span>Sinh viên</span><strong>{subjectAssignmentCounts.get(item.value) ?? 0}</strong>
@@ -497,7 +507,7 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
                     </ul>
                   ) : <p className="exam-roster-empty"><LuList aria-hidden="true" />{managedSubject ? 'Chưa gán sinh viên vào môn này.' : `Chưa có ${label} trong đợt này.`}</p>}
                 </section>
-              </div>
+              </div>}
             </div>
           </>
         )}
