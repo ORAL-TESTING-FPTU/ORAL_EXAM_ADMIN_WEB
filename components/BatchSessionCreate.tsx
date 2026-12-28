@@ -1,5 +1,7 @@
 'use client';
 
+import { examChoices } from './exam-parts';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LuCalendarDays, LuChevronDown, LuEye, LuLayers, LuPlus, LuSettings2, LuTriangleAlert, LuX } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
@@ -90,14 +92,17 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
     return () => { live = false; };
   }, [wave?.id]);
 
+  const choices = examChoices(roster.waveSubjects);
+  const minutes = choices.find((c) => c.value === subjectId)?.minutes;
+  const eligible = useMemo(() => configuredSlots.filter((s) => !minutes || Date.parse(s.endsAt) - Date.parse(s.startsAt) === minutes * 60000), [minutes, configuredSlots]);
   const slots = useMemo(() => {
     if (!wave) return [];
-    return days.flatMap((day) => configuredSlots.filter((slot) => slot.examDate === day).sort((a, b) => a.slotNo - b.slotNo).slice(0, perDay).map((slot) => ({ startsAt: slot.startsAt, endsAt: slot.endsAt, slotId: slot.id, outside: false })));
-  }, [days, perDay, wave, configuredSlots]);
+    return days.flatMap((day) => eligible.filter((slot) => slot.examDate === day).sort((a, b) => a.slotNo - b.slotNo).slice(0, perDay).map((slot) => ({ startsAt: slot.startsAt, endsAt: slot.endsAt, slotId: slot.id, outside: false })));
+  }, [days, perDay, wave, eligible]);
   const shortDays = useMemo(() => days.flatMap((day) => {
-    const available = configuredSlots.filter((slot) => slot.examDate === day).length;
+    const available = eligible.filter((slot) => slot.examDate === day).length;
     return available < perDay ? [{ day, available }] : [];
-  }), [days, perDay, configuredSlots]);
+  }), [days, perDay, eligible]);
 
   const capped = slots.length > 60;
   const usable = slots.slice(0, 60);
@@ -163,7 +168,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
         body: JSON.stringify({
           termId: term.id,
           waveId: wave.id,
-          subjectId,
+          subjectId: subjectId.split(':')[0], examComponent: subjectId.split(':')[1],
           roomId,
           subject: subject.trim(),
           ...(examCodeTouched.current && examCode.trim() ? { examCode: examCode.trim() } : {}),
@@ -198,12 +203,12 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
           <h3 id="batch-placement-title">Thông tin đợt thi</h3>
           <div className="batch-grid batch-placement-grid">
             <label>Kỳ học<DropdownSelect portal ariaLabel="Chọn kỳ học" value={termId} onChange={pickTerm} options={terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))} placeholder="Chọn kỳ học" /></label>
-            <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={pickWave} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className="wave-code-chip">{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
+            <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={pickWave} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className={`wave-code-chip code-${item.code.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
             <label>Môn thi<DropdownSelect portal ariaLabel="Chọn môn trong đợt" value={subjectId} onChange={(id) => {
-                const next = roster.waveSubjects.find((item) => item.id === id);
-                setSubjectId(next?.id ?? '');
-                setSubject(next?.name ?? '');
-              }} options={roster.waveSubjects.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}` }))} placeholder="Chọn môn trong đợt" emptyMessage="Đợt thi chưa có môn." /></label>
+                const next = choices.find((item) => item.value === id);
+                setSubjectId(next?.value ?? '');
+                setSubject(next?.subject.name ?? '');
+              }} options={choices} placeholder="Chọn môn trong đợt" emptyMessage="Đợt thi chưa có môn." /></label>
             <label>Phòng thi<DropdownSelect portal ariaLabel="Chọn phòng trong đợt" value={roomId} onChange={setRoomId}
               options={roster.waveRooms.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}` }))} placeholder="Chọn phòng trong đợt" emptyMessage="Đợt thi chưa có phòng." /></label>
           </div>

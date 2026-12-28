@@ -355,7 +355,7 @@ function FragmentWave({ wave, locked, pending, editing, editWave, setEditWave, c
   return (
     <>
       <tr>
-        <td><span className="wave-code-chip">{wave.code}</span></td>
+        <td><span className={`wave-code-chip code-${wave.code.toLowerCase()}`}>{wave.code}</span></td>
         <td className="term-wave-name">
           {wave.name}
           <div className="term-wave-mobile-meta">

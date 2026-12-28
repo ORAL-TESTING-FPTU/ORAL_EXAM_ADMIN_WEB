@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { examChoices } from './exam-parts';
 import DropdownSelect from './DropdownSelect';
 import { type ExamSlot, calendarRequest } from './exam-calendar';
 
@@ -30,11 +31,14 @@ export default function SessionPlacementFields({ waveId, value, onChange, onSlot
     }).catch((cause) => { if (live) setError(cause instanceof Error ? cause.message : 'Không tải được ca và danh sách của đợt.'); });
     return () => { live = false; };
   }, [waveId]);
+  const choices = examChoices(roster.waveSubjects);
   const selectedSlot = slots.find((slot) => slot.id === value.slotId) ?? null;
   return <div className="session-resource-fields">
     <label>Ca trong đợt<DropdownSelect className="session-resource-select" name="slotId" required ariaLabel="Chọn khung giờ ca" placeholder="Chọn khung giờ ca" value={value.slotId} onChange={(slotId) => { const slot = slots.find((item) => item.id === slotId) ?? null; onChange({ ...value, slotId: slot?.id ?? '' }); onSlot(slot); }} options={slots.map((slot) => ({ value: slot.id, label: `${slot.examDate} · Ca ${slot.slotNo}`, secondaryLabel: `${new Date(slot.startsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}–${new Date(slot.endsAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}` }))} /></label>
-    <label>Môn trong đợt<DropdownSelect className="session-resource-select" name="subjectId" required ariaLabel="Chọn môn thi" placeholder="Chọn môn" value={value.subjectId} onChange={(subjectId) => { const subject = roster.waveSubjects.find((item) => item.id === subjectId); onChange({ ...value, subjectId: subject?.id ?? '', subject: subject?.name ?? '' }); }} options={roster.waveSubjects.map((subject) => ({ value: subject.id, label: subject.name, secondaryLabel: subject.code }))} /></label>
+    <label>Môn trong đợt<DropdownSelect className="session-resource-select" required ariaLabel="Chọn môn thi" placeholder="Chọn môn" value={value.subjectId} onChange={(subjectId) => { const subject = choices.find((item) => item.value === subjectId)?.subject; onChange({ ...value, subjectId, subject: subject?.name ?? '' }); }} options={choices} /></label>
     <label>Phòng trong đợt<DropdownSelect className="session-resource-select" name="roomId" required ariaLabel="Chọn phòng thi" placeholder="Chọn phòng" value={value.roomId} onChange={(roomId) => onChange({ ...value, roomId })} options={roster.waveRooms.map((room) => ({ value: room.id, label: room.name, secondaryLabel: room.code }))} /></label>
+    <input type="hidden" name="subjectId" value={value.subjectId.split(':')[0]} />
+    <input type="hidden" name="examComponent" value={value.subjectId.split(':')[1] ?? ''} />
     <input type="hidden" name="subject" value={value.subject} />
     {error ? <p className="session-resource-error" role="alert">{error}</p> : !slots.length || !roster.waveSubjects.length || !roster.waveRooms.length ? <p className="session-resource-error">{selectedSlot ? '' : 'Chọn ca, môn và phòng đã đăng ký trong đợt. Nếu danh sách trống, hãy thêm dữ liệu ở màn hình Kỳ thi & đợt thi.'}</p> : null}
   </div>;
