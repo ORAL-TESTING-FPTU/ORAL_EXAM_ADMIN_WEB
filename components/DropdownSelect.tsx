@@ -22,6 +22,7 @@ type DropdownSelectProps = {
   ariaLabel: string;
   name?: string;
   required?: boolean;
+  disabled?: boolean;
   searchable?: boolean;
   searchPlaceholder?: string;
   emptyMessage?: string;
@@ -42,6 +43,7 @@ export default function DropdownSelect({
   ariaLabel,
   name,
   required = false,
+  disabled = false,
   searchable = false,
   searchPlaceholder = 'Tìm kiếm...',
   emptyMessage = 'Không có kết quả phù hợp.',
@@ -68,9 +70,13 @@ export default function DropdownSelect({
 
   useEffect(() => {
     if (!open) return;
+    if (disabled) {
+      setOpen(false);
+      return;
+    }
     if (searchable) searchRef.current?.focus();
     else listRef.current?.focus();
-  }, [open, searchable]);
+  }, [disabled, open, searchable]);
 
   useEffect(() => {
     if (!open || !portal) return;
@@ -169,6 +175,7 @@ export default function DropdownSelect({
         ref={triggerRef}
         className={`dropdown-select-trigger${open ? ' is-open' : ''}`}
         type="button"
+        disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}

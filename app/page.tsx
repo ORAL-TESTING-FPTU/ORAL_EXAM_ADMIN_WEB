@@ -36,6 +36,7 @@ import {
   LuSearch,
   LuShieldAlert,
   LuShieldCheck,
+  LuSparkles,
   LuTimer,
   LuTriangleAlert,
   LuType,
@@ -64,6 +65,7 @@ import OverviewBoard from '@/components/OverviewBoard';
 import SessionsEmptyState from '@/components/SessionsEmptyState';
 import SessionScheduleBoard from '@/components/SessionScheduleBoard';
 import BatchSessionCreate from '@/components/BatchSessionCreate';
+import ExamSessionAllocation from '@/components/ExamSessionAllocation';
 import ExamTermsManager from '@/components/ExamTermsManager';
 import ExamResourceCatalog from '@/components/ExamResourceCatalog';
 import SessionPlacementFields from '@/components/SessionPlacementFields';
@@ -110,7 +112,7 @@ type Session = {
   examChecksum: string | null; examImportedAt: string | null; status: string; proctors: User[]; candidates: Candidate[];
   termId: string | null; waveId: string | null;
   term: { id: string; code: string; name: string } | null;
-  wave: { id: string; code: string; name: string; kind: string; startsAt: string; endsAt: string } | null;
+  wave: { id: string; code: string; name: string; startsAt: string; endsAt: string } | null;
 };
 const MOCK_SESSIONS: Session[] = Array.from({ length: 10 }, (_, index) => {
   const day = 27 + index;
@@ -145,7 +147,6 @@ const MOCK_SESSIONS: Session[] = Array.from({ length: 10 }, (_, index) => {
       id: `mock-wave-${index % 3 + 1}`,
       code: ['PE', 'FE', 'RE'][index % 3],
       name: ['Thi thực hành', 'Thi kết thúc học phần', 'Thi lại'][index % 3],
-      kind: ['PRACTICAL', 'FINAL', 'RETAKE'][index % 3],
       startsAt,
       endsAt: new Date(new Date(startsAt).getTime() + 7 * 24 * 60 * 60_000).toISOString(),
     },
@@ -456,7 +457,7 @@ export default function AdminDashboard() {
   const [sessionWaveFilter, setSessionWaveFilter] = useState('');
   const [sessionStatusFilter, setSessionStatusFilter] = useState('');
   const [sessionView, setSessionView] = useState<'schedule' | 'list'>('schedule');
-  const [createMode, setCreateMode] = useState<'single' | 'batch'>('single');
+  const [createMode, setCreateMode] = useState<'single' | 'batch' | 'allocate'>('single');
   const [createOpen, setCreateOpen] = useState(false);
   const [draftTermId, setDraftTermId] = useState('');
   const [draftWaveId, setDraftWaveId] = useState('');
@@ -976,7 +977,7 @@ export default function AdminDashboard() {
   const draftOutsideWindow = Boolean(draftWave && Number.isFinite(draftStartMs) && Number.isFinite(draftEndMs)
     && (draftStartMs < new Date(draftWave.startsAt).getTime() || draftEndMs > new Date(draftWave.endsAt).getTime()));
 
-  function openCreateSession(mode: 'single' | 'batch' = 'single') {
+  function openCreateSession(mode: 'single' | 'batch' | 'allocate' = 'single') {
     setCreateMode(mode);
     setError('');
     setCreateOpen(true);
@@ -1220,9 +1221,9 @@ export default function AdminDashboard() {
 
   const tabMeta: Record<WorkspaceTab, { label: string; description: string }> = {
     overview: { label: 'Tổng quan', description: 'Tóm tắt tình hình các ca thi.' },
-    sessions: { label: 'Ca thi', description: 'Theo dõi lịch, roster và tiến độ từng ca.' },
-    'create-session': { label: 'Tạo ca thi', description: 'Lập ca thi mới theo kỳ và đợt, hoặc tạo hàng loạt theo khung đợt.' },
-    'exam-terms': { label: 'Kỳ thi & đợt thi', description: 'Tổ chức kỳ học SP / SU / FA và các đợt PE, FE, RE theo lịch FPTU.' },
+    sessions: { label: 'Phiên thi', description: 'Theo dõi lịch, phòng, thí sinh và tiến độ từng phiên thi.' },
+    'create-session': { label: 'Tạo phiên thi', description: 'Tạo phiên thi theo kỳ học và đợt thi đã cấu hình.' },
+    'exam-terms': { label: 'Kỳ thi & đợt thi', description: 'Tổ chức kỳ học SP / SU / FA và các đợt B3W, B5W, B10W theo lịch FPTU.' },
     subjects: { label: 'Môn thi', description: 'Danh mục môn thi dùng chung cho các đợt.' },
     rooms: { label: 'Phòng thi', description: 'Danh mục phòng thi và sức chứa dùng chung cho các đợt.' },
     proctors: { label: 'Tài khoản nhân sự', description: 'Tạo tài khoản Admin, Hội đồng và Giám thị.' },
@@ -1241,7 +1242,7 @@ export default function AdminDashboard() {
     ? [
       { label: 'ĐIỀU HÀNH', items: [
         { id: 'overview', label: 'Tổng quan', icon: LuLayoutDashboard },
-        { id: 'sessions', label: 'Ca thi', icon: LuCalendarDays },
+        { id: 'sessions', label: 'Phiên thi', icon: LuCalendarDays },
       ] },
       { label: 'HỘI ĐỒNG', items: [
         { id: 'exam-terms', label: 'Kỳ thi & đợt thi', icon: LuCalendarRange },
@@ -1262,7 +1263,7 @@ export default function AdminDashboard() {
     ]
     : [{ label: 'GIÁM THỊ', items: [
       { id: 'overview', label: 'Tổng quan', icon: LuLayoutDashboard },
-      { id: 'sessions', label: 'Ca thi', icon: LuCalendarDays },
+      { id: 'sessions', label: 'Phiên thi', icon: LuCalendarDays },
     ] }];
   const activeTabMeta = createOpen ? tabMeta['create-session'] : tabMeta[activeTab];
   const activeGroup = createOpen ? 'Hội đồng' : activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : ['students', 'proctors', 'system-admin', 'system-logs'].includes(activeTab) ? 'Quản trị hệ thống' : 'Quản trị';
@@ -1316,7 +1317,7 @@ export default function AdminDashboard() {
               onOpenSession={openSession}
               onCreateSession={() => openCreateSession()}
               onManageTerms={() => setActiveTab('exam-terms')}
-              onCreateInWave={(termId, waveId) => { applyDraftPlacement(termId, waveId); setCreateMode('single'); setCreateStep(0); setCreateStepDirection('forward'); setError(''); setCreateOpen(true); }}
+              onCreateInWave={(termId, waveId) => { applyDraftPlacement(termId, waveId); setCreateMode('allocate'); setCreateStep(0); setCreateStepDirection('forward'); setError(''); setCreateOpen(true); }}
               onViewSessions={() => setActiveTab('sessions')}
             />
           ) : null}
@@ -1324,16 +1325,16 @@ export default function AdminDashboard() {
           {activeTab === 'sessions' ? (
             <>
               <section className="page-heading session-page-heading">
-                <div><p className="eyebrow">ĐIỀU HÀNH KỲ THI</p><h1>{sessionDetailOpen ? 'Chi tiết ca thi' : 'Ca thi'}</h1><p className="muted">{sessionDetailOpen && selected ? `${selected.name} · ${selected.code} · ${selected.subject}` : tabMeta.sessions.description}</p></div>
-                <div className="heading-actions">{sessionDetailOpen ? <button className="button secondary" type="button" onClick={() => setSessionDetailOpen(false)}><LuArrowLeft aria-hidden="true" />Quay lại danh sách</button> : <><div className="heading-count session-total"><strong>{sessions.length}</strong><span>ca thi</span></div>{canOperateExams(user.role) ? <button className="button primary" type="button" onClick={() => openCreateSession()}><LuPlus aria-hidden="true" />Tạo ca thi</button> : <button className="button secondary" type="button" disabled={busy} onClick={() => void load()}><LuRefreshCw aria-hidden="true" />Làm mới</button>}</>}</div>
+                <div><p className="eyebrow">ĐIỀU HÀNH KỲ THI</p><h1>{sessionDetailOpen ? 'Chi tiết phiên thi' : 'Phiên thi'}</h1><p className="muted">{sessionDetailOpen && selected ? `${selected.name} · ${selected.code} · ${selected.subject}` : tabMeta.sessions.description}</p></div>
+                <div className="heading-actions">{sessionDetailOpen ? <button className="button secondary" type="button" onClick={() => setSessionDetailOpen(false)}><LuArrowLeft aria-hidden="true" />Quay lại danh sách</button> : <><div className="heading-count session-total"><strong>{sessions.length}</strong><span>phiên thi</span></div>{canOperateExams(user.role) ? <button className="button primary" type="button" onClick={() => openCreateSession()}><LuPlus aria-hidden="true" />Tạo phiên thi</button> : <button className="button secondary" type="button" disabled={busy} onClick={() => void load()}><LuRefreshCw aria-hidden="true" />Làm mới</button>}</>}</div>
               </section>
               {!sessionDetailOpen ? <>
               <div className="session-layout list-only table-view">
-                <section className="panel session-list" aria-label="Danh sách ca thi">
+                <section className="panel session-list" aria-label="Danh sách phiên thi">
                   {mockMode ? <div className="session-preview-banner" role="status"><strong>Đang xem 10 ca thi mẫu</strong><span>Dữ liệu chỉ để xem giao diện; thao tác mở ca đã tắt.</span><a href="/?tab=sessions">Quay lại dữ liệu thật</a></div> : null}
                   {(terms.length || sessionSource.length) ? <div className="session-filter-bar" aria-label="Lọc ca thi theo kỳ và đợt">
                     <DropdownSelect ariaLabel="Lọc theo kỳ" value={sessionTermFilter} onChange={(value) => { setSessionTermFilter(value); setSessionWaveFilter(''); setSessionPage(1); }} options={[{ value: '', label: 'Tất cả kỳ' }, ...terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))]} placeholder="Tất cả kỳ" />
-                    <DropdownSelect ariaLabel="Lọc theo đợt" value={sessionWaveFilter} onChange={(value) => { setSessionWaveFilter(value); setSessionPage(1); }} options={[{ value: '', label: 'Tất cả đợt' }, ...(sessionTermFilter ? (terms.find((item) => item.id === sessionTermFilter)?.waves ?? []).map((wave) => ({ value: wave.id, label: wave.name, leading: <span className={`wave-code-chip kind-${wave.kind.toLowerCase()}`}>{wave.code}</span> })) : terms.flatMap((item) => item.waves.map((wave) => ({ value: wave.id, label: `${item.code} · ${wave.name}`, leading: <span className={`wave-code-chip kind-${wave.kind.toLowerCase()}`}>{wave.code}</span> }))))]} placeholder="Tất cả đợt" />
+                    <DropdownSelect ariaLabel="Lọc theo đợt" value={sessionWaveFilter} onChange={(value) => { setSessionWaveFilter(value); setSessionPage(1); }} options={[{ value: '', label: 'Tất cả đợt' }, ...(sessionTermFilter ? (terms.find((item) => item.id === sessionTermFilter)?.waves ?? []).map((wave) => ({ value: wave.id, label: wave.name, leading: <span className="wave-code-chip">{wave.code}</span> })) : terms.flatMap((item) => item.waves.map((wave) => ({ value: wave.id, label: `${item.code} · ${wave.name}`, leading: <span className="wave-code-chip">{wave.code}</span> }))))]} placeholder="Tất cả đợt" />
                     {sessionTermFilter || sessionWaveFilter || sessionStatusFilter ? <button className="button secondary compact" type="button" onClick={() => { setSessionTermFilter(''); setSessionWaveFilter(''); setSessionStatusFilter(''); setSessionPage(1); }}><LuX aria-hidden="true" />Xóa lọc</button> : null}
                     <DropdownSelect ariaLabel="Lọc theo trạng thái" value={sessionStatusFilter} onChange={(value) => { setSessionStatusFilter(value); setSessionPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái' }, ...(['IN_PROGRESS', 'SCHEDULED', 'DRAFT', 'COMPLETED', 'CANCELLED'] as const).map((status) => ({ value: status, label: statusLabel[status], leading: <span className={`badge ${status.toLowerCase()}`} aria-hidden="true" /> }))]} placeholder="Tất cả trạng thái" />
                     <div className="session-view-toggle" role="group" aria-label="Kiểu xem ca thi">
@@ -1342,7 +1343,7 @@ export default function AdminDashboard() {
                     </div>
                     <span className="session-filter-count">{filteredSessions.length.toLocaleString('vi-VN')} ca phù hợp</span>
                   </div> : null}
-                  {filteredSessions.length ? (sessionView === 'schedule' ? <SessionScheduleBoard sessions={filteredSessions} now={clientNow} disabled={mockMode} onOpen={(id) => openSession(id)} /> : <><div className="session-table-scroll"><table className="session-table"><thead><tr><th>Mã ca</th><th>Tên kỳ thi</th><th>Kỳ · Đợt</th><th>Môn thi</th><th>Mã đề</th><th>Bắt đầu</th><th>Thí sinh</th><th>Trạng thái</th></tr></thead><tbody>{visibleSessions.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected' : ''}>
+                  {filteredSessions.length ? (sessionView === 'schedule' ? <SessionScheduleBoard sessions={filteredSessions} now={clientNow} disabled={mockMode} onOpen={(id) => openSession(id)} /> : <><div className="session-table-scroll"><table className="session-table"><thead><tr><th>Mã phiên</th><th>Tên kỳ thi</th><th>Kỳ · Đợt</th><th>Môn thi</th><th>Mã đề</th><th>Bắt đầu</th><th>Thí sinh</th><th>Trạng thái</th></tr></thead><tbody>{visibleSessions.map((item) => <tr key={item.id} className={selected?.id === item.id ? 'selected' : ''}>
                     <td><button className="session-table-select" type="button" disabled={mockMode} aria-pressed={selected?.id === item.id} onClick={() => openSession(item.id)}>{item.code}</button></td>
                     <td className="session-table-name">{item.name}</td><td>{item.term ? <span className="session-term-chip"><strong>{item.term.code}</strong>{item.wave ? <><i aria-hidden="true">·</i>{item.wave.code}</> : null}</span> : <span className="table-muted">—</span>}</td><td>{item.subject}</td><td>{item.examCode || <span className="table-muted">Chưa có mã đề</span>}</td><td>{dateLabel(item.startsAt)}</td><td>{item.candidates.length.toLocaleString('vi-VN')}</td><td><span className={`badge ${item.status.toLowerCase()}`}>{statusLabel[item.status] ?? item.status}</span></td>
                   </tr>)}</tbody></table></div><div className="session-cards">{visibleSessions.map((item) => <button key={item.id} type="button" disabled={mockMode} className="session-card" onClick={() => openSession(item.id)}>
@@ -1388,7 +1389,7 @@ export default function AdminDashboard() {
                   {canOperateExams(user.role) && (selected.status === 'DRAFT' || selected.status === 'SCHEDULED') ? <form key={selected.id} className="form-grid edit-form" onSubmit={(event) => void updateSession(event)}>
                     <div className="edit-form-heading"><strong>Thông tin cấu hình</strong><small>Cập nhật thông tin và thời gian của ca thi.</small></div>
                     <div className="edit-form-fields">
-                      <label>Mã ca<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
+                      <label>Mã phiên<input name="code" required defaultValue={selected.code} /></label><label>Tên kỳ thi<input name="name" required defaultValue={selected.name} /></label>
                       <label>Môn thi<input name="subject" required defaultValue={selected.subject} /></label><label>M&#227; &#273;&#7873;<input name="examCode" required defaultValue={selected.examCode ?? ''} autoComplete="off" /><small>G&#7907;i &#253; theo ng&#224;y thi; c&#243; th&#7875; s&#7917;a. K&#7923;, &#273;&#7907;t v&#224; ng&#224;y ph&#7843;i kh&#7899;p.</small></label><label>Mã nguồn đề<FormSourceAutocomplete name="formSourceId" defaultValue={selected.formSourceId ?? ""} placeholder="Mã đề, môn hoặc tên đề public…" /><small>Mã nguồn trong kho đề; lưu rồi bấm "Tải đề từ kho" phía trên.</small></label>
                       <label>Bắt đầu<input name="startsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.startsAt))} /></label><label>Kết thúc<input name="endsAt" type="datetime-local" required defaultValue={localDateTime(new Date(selected.endsAt))} /></label>
 
@@ -1678,17 +1679,18 @@ export default function AdminDashboard() {
         {lockDialog && selected ? <LockCandidateModal candidate={lockDialog.candidate} mode={lockDialog.mode} onClose={closeLockDialog} onSubmit={submitCandidateLock} /> : null}
         {createOpen && canOperateExams(user.role) ? (
           <div className="create-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setCreateOpen(false); }}>
-            <section className={`create-modal${createMode === 'batch' ? ' is-batch' : ' is-session-create'}`} role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
+            <section className={`create-modal${createMode === 'batch' ? ' is-batch' : createMode === 'allocate' ? ' is-allocation' : ' is-session-create'}`} role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
               <header className="create-modal-head">
-                <div className="create-modal-heading">{createMode === 'single' ? <p className="eyebrow">QUẢN TRỊ KỲ THI</p> : null}<h2 id="create-modal-title">Tạo ca thi</h2></div>
+                <div className="create-modal-heading">{createMode === 'single' ? <p className="eyebrow">QUẢN TRỊ KỲ THI</p> : null}<h2 id="create-modal-title">Tạo phiên thi</h2></div>
                 <div className="create-mode-toggle" role="group" aria-label="Chế độ tạo ca thi">
                   <button type="button" className={createMode === 'single' ? 'active' : ''} aria-pressed={createMode === 'single'} onClick={() => setCreateMode('single')}><LuCalendarCheck2 aria-hidden="true" />Một ca</button>
                   <button type="button" className={createMode === 'batch' ? 'active' : ''} aria-pressed={createMode === 'batch'} onClick={() => setCreateMode('batch')}><LuLayers aria-hidden="true" />Hàng loạt theo đợt</button>
+                  <button type="button" className={createMode === 'allocate' ? 'active' : ''} aria-pressed={createMode === 'allocate'} onClick={() => setCreateMode('allocate')}><LuSparkles aria-hidden="true" />Tự xếp phiên</button>
                 </div>
                 <button className="icon-button" type="button" aria-label="Đóng hộp thoại tạo ca thi" disabled={busy} onClick={() => setCreateOpen(false)}><LuX aria-hidden="true" /></button>
               </header>
               <div className="create-modal-body">
-                {createMode === 'batch' ? <BatchSessionCreate terms={terms} sessions={sessions} onCreated={(count, outside) => { setNotice(`Đã tạo ${count} ca thi hàng loạt.${outside ? ' Một số ca nằm ngoài khung đợt.' : ''}`); setCreateOpen(false); setSessionPage(1); setActiveTab('sessions'); setSessionDetailOpen(false); void load(); }} /> : (
+                {createMode === 'allocate' ? <ExamSessionAllocation terms={terms} initialTermId={draftTermId} initialWaveId={draftWaveId} onCreated={(sessionCount, studentCount) => { setNotice(`Đã tạo ${sessionCount} phiên thi và xếp ${studentCount} sinh viên.`); setCreateOpen(false); setSessionPage(1); setActiveTab('sessions'); setSessionDetailOpen(false); void load(); }} /> : createMode === 'batch' ? <BatchSessionCreate terms={terms} sessions={sessions} onCreated={(count, outside) => { setNotice(`Đã tạo ${count} phiên thi hàng loạt.${outside ? ' Một số phiên nằm ngoài khung đợt.' : ''}`); setCreateOpen(false); setSessionPage(1); setActiveTab('sessions'); setSessionDetailOpen(false); void load(); }} /> : (
                   <form className="session-create-form" noValidate onInput={(event) => syncSessionDraft(event.currentTarget)} onSubmit={(event) => void createSession(event)}>
                     <section className="session-create-group" data-create-step="0" data-direction={createStepDirection} hidden={createStep !== 0}>
                       <header className="session-step-head">
@@ -1699,7 +1701,7 @@ export default function AdminDashboard() {
                       <div className="session-list-preview">
                         <div className="session-list-preview-head"><LuEye aria-hidden="true" /><span>Xem trước trong danh sách ca thi</span><span className="session-preview-live"><i aria-hidden="true" />Trực tiếp</span></div>
                         <table className="session-preview-table">
-                          <thead><tr><th>Mã ca</th><th>Tên kỳ thi</th><th>Kỳ · Đợt</th><th>Môn thi</th><th>Trạng thái</th></tr></thead>
+                          <thead><tr><th>Mã phiên</th><th>Tên kỳ thi</th><th>Kỳ · Đợt</th><th>Môn thi</th><th>Trạng thái</th></tr></thead>
                           <tbody><tr>
                             <td><span className={`session-preview-code${sessionDraft.code.trim() ? '' : ' placeholder'}`}>{sessionDraft.code.trim() || 'mã-ca'}</span></td>
                             <td><span className={`session-preview-name${sessionDraft.name.trim() ? '' : ' placeholder'}`}>{sessionDraft.name.trim() || 'Tên kỳ thi'}</span></td>
@@ -1716,7 +1718,7 @@ export default function AdminDashboard() {
                       </div>
                       {terms.length ? <div className="session-placement">
                         <label>Kỳ học<DropdownSelect portal ariaLabel="Chọn kỳ học" value={draftTermId} onChange={(value) => { const next = terms.find((item) => item.id === value); const wave = next?.waves.find((item) => waveState(item) === 'open') ?? next?.waves[0]; applyDraftPlacement(value, wave?.id ?? ''); }} options={terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))} placeholder="Chọn kỳ học" /></label>
-                        <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={draftWaveId} onChange={(value) => applyDraftPlacement(draftTermId, value)} options={(draftTerm?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className={`wave-code-chip kind-${item.kind.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
+                        <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={draftWaveId} onChange={(value) => applyDraftPlacement(draftTermId, value)} options={(draftTerm?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="wave-code-chip">{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
                         {draftWave ? <span className={`wave-state-pill ${waveState(draftWave)}`}>{WAVE_STATE_LABELS[waveState(draftWave)]}</span> : null}
                         {draftTerm ? <span className="session-term-meta">Kỳ {draftTerm.code}<span className={`wave-state-pill ${termState(draftTerm)}`}>{WAVE_STATE_LABELS[termState(draftTerm)]}</span>{draftWave ? <span className="session-term-meta-wave">Đợt {draftWave.code}<span className={`wave-state-pill ${waveState(draftWave)}`}>{WAVE_STATE_LABELS[waveState(draftWave)]}</span></span> : null}<span className="session-term-window">{windowLabel(draftTerm.startsAt, draftTerm.endsAt)}</span></span> : null}
                       </div> : <p className="session-step-hint"><LuTriangleAlert aria-hidden="true" /><span>Chưa có kỳ học. Mở mục <strong>Kỳ thi & đợt thi</strong> để tạo kỳ SP / SU / FA trước khi xếp ca.</span></p>}
@@ -1732,7 +1734,7 @@ export default function AdminDashboard() {
                         }}
                       /> : null}
                       <div className="session-create-fields session-create-fields-three">
-                        <label>Mã ca<span className="session-input"><LuHash aria-hidden="true" /><input name="code" required minLength={2} value={sessionDraft.code} onChange={(event) => { codeTouched.current = true; setSessionDraft((draft) => ({ ...draft, code: event.target.value })); }} placeholder="VD: FA26-FE-001" autoComplete="off" autoFocus /></span></label>
+                        <label>Mã phiên<span className="session-input"><LuHash aria-hidden="true" /><input name="code" required minLength={2} value={sessionDraft.code} onChange={(event) => { codeTouched.current = true; setSessionDraft((draft) => ({ ...draft, code: event.target.value })); }} placeholder="VD: FA26-FE-001" autoComplete="off" autoFocus /></span></label>
                         <label>Tên kỳ thi<span className="session-input"><LuType aria-hidden="true" /><input name="name" required minLength={2} value={sessionDraft.name} onChange={(event) => { nameTouched.current = true; setSessionDraft((draft) => ({ ...draft, name: event.target.value })); }} placeholder="Kỳ Fall 2026 · Đợt FE" autoComplete="off" /></span><span className="session-selected-subject"><span>Môn thi</span><strong>{sessionPlacementSelection.subject || 'Chọn môn trong danh sách đợt'}</strong></span></label>
                       </div>
                     </section>
@@ -1779,7 +1781,7 @@ export default function AdminDashboard() {
                       <div className="session-footer-dots" aria-hidden="true">{[0, 1, 2].map((index) => <span key={index} className={index === createStep ? 'current' : index < createStep ? 'done' : ''} />)}</div>
                       {createStep < 2
                         ? <button key="next" className="button primary" type="button" onClick={(event) => { const form = event.currentTarget.form; if (form && validateCreateStep(form, createStep)) goToCreateStep(createStep + 1); }}>Tiếp tục<LuArrowRight aria-hidden="true" /></button>
-                        : <button key="submit" className="button primary" type="submit" disabled={busy}>{busy ? 'Đang tạo ca…' : <><LuPlus aria-hidden="true" />Tạo ca thi</>}</button>}
+                        : <button key="submit" className="button primary" type="submit" disabled={busy}>{busy ? 'Đang tạo ca…' : <><LuPlus aria-hidden="true" />Tạo phiên thi</>}</button>}
                     </footer>
                   </form>
                 )}

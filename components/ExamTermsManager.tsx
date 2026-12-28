@@ -7,7 +7,7 @@ import DropdownSelect from './DropdownSelect';
 import type { ExamCatalogKind } from './ExamResourceCatalog';
 import ExamSlotsManager from './ExamSlotsManager';
 import ExamWaveRosterManager from './ExamWaveRosterManager';
-import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, defaultTermDates, SEASON_LABELS, termState, waveState, WAVE_KIND_LABELS, WAVE_KIND_OPTIONS, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
+import { type ExamTerm, type ExamWave, calendarRequest, currentTerm, defaultTermDates, SEASON_LABELS, termState, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
 const localInput = (iso: string) => {
@@ -17,6 +17,14 @@ const localInput = (iso: string) => {
 const dateInput = (iso: string) => localInput(iso).slice(0, 10);
 const isoFromDate = (date: string, endOfDay = false) => new Date(`${date}T${endOfDay ? '23:59:00' : '00:00:00'}+07:00`).toISOString();
 const isoFromLocal = (value: string) => new Date(value).toISOString();
+const FIXED_WAVE_WEEKS: Record<string, number> = { B3W: 3, B5W: 5, B10W: 10 };
+function defaultWaveWindow(term: ExamTerm, code: string) {
+  const weeks = FIXED_WAVE_WEEKS[code];
+  if (!weeks) return null;
+  const start = new Date(`${dateInput(term.endsAt)}T00:00:00+07:00`);
+  start.setUTCDate(start.getUTCDate() - (weeks * 7 - 1));
+  return { startsAt: localInput(start.toISOString()), endsAt: localInput(term.endsAt) };
+}
 const defaultSeason = () => {
   const month = new Date().getMonth();
   return month <= 3 ? 'SP' : month <= 7 ? 'SU' : 'FA';
@@ -42,9 +50,9 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
   const [editTermId, setEditTermId] = useState('');
   const [editTerm, setEditTerm] = useState({ name: '', startsAt: '', endsAt: '' });
   const [editWaveId, setEditWaveId] = useState('');
-  const [editWave, setEditWave] = useState({ name: '', kind: 'CUSTOM', startsAt: '', endsAt: '' });
+  const [editWave, setEditWave] = useState({ name: '', startsAt: '', endsAt: '' });
   const [addWaveTermId, setAddWaveTermId] = useState('');
-  const [newWave, setNewWave] = useState({ code: '', name: '', kind: 'CUSTOM', startsAt: '', endsAt: '' });
+  const [newWave, setNewWave] = useState({ code: '', name: '', startsAt: '', endsAt: '' });
   const [confirm, setConfirm] = useState<{ kind: 'term' | 'wave'; id: string; label: string } | null>(null);
   const [slotsWaveId, setSlotsWaveId] = useState('');
   const [rosterWaveId, setRosterWaveId] = useState('');
@@ -67,6 +75,7 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
 
   const locked = busy || Boolean(pending);
   const activeTerm = terms.find((term) => term.id === activeTermId) ?? currentTerm(terms) ?? terms[0];
+  const addingWaveTerm = activeTerm?.id === addWaveTermId ? activeTerm : null;
   const rosterWave = activeTerm?.waves.find((wave) => wave.id === rosterWaveId);
   const slotsWave = activeTerm?.waves.find((wave) => wave.id === slotsWaveId);
 
@@ -96,7 +105,7 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
         endsAt: isoFromDate(termEnd, true),
         withDefaultWaves: withWaves,
       }),
-    }), `Đã tạo kỳ ${season}${String(year).slice(2)}${withWaves ? ' với 3 đợt PE / FE / RE' : ''}.`);
+    }), `Đã tạo kỳ ${season}${String(year).slice(2)}${withWaves ? ' với 3 đợt B3W / B5W / B10W' : ''}.`);
     if (ok) { setTermName(''); datesTouched.current = false; setCreatingTerm(false); }
   }
 
@@ -109,7 +118,7 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
   function openWaveEdit(wave: ExamWave) {
     setEditTermId(''); setAddWaveTermId(''); setConfirm(null);
     setEditWaveId(wave.id);
-    setEditWave({ name: wave.name, kind: wave.kind, startsAt: localInput(wave.startsAt), endsAt: localInput(wave.endsAt) });
+    setEditWave({ name: wave.name, startsAt: localInput(wave.startsAt), endsAt: localInput(wave.endsAt) });
   }
 
   function rejectClosedWave(wave: ExamWave) {
@@ -127,31 +136,58 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
   function openAddWave(term: ExamTerm) {
     setEditTermId(''); setEditWaveId(''); setConfirm(null);
     setAddWaveTermId(term.id);
-    setNewWave({ code: '', name: '', kind: 'CUSTOM', startsAt: localInput(term.startsAt), endsAt: localInput(term.endsAt) });
+    setNewWave({ code: '', name: '', startsAt: localInput(term.startsAt), endsAt: localInput(term.endsAt) });
+  }
+
+  function setNewWaveCode(term: ExamTerm, rawCode: string) {
+    const code = rawCode.toUpperCase();
+    const weeks = FIXED_WAVE_WEEKS[code];
+    const window = defaultWaveWindow(term, code);
+    setNewWave((current) => ({
+      ...current,
+      code,
+      ...(weeks && window ? {
+        name: !current.name || Object.values(FIXED_WAVE_WEEKS).some((value) => current.name === `Đợt ${value} tuần`) ? `Đợt ${weeks} tuần` : current.name,
+        ...window,
+      } : {}),
+    }));
   }
 
   return (
     <>
       <section className="page-heading exam-organization-heading">
         <h1>Kỳ thi &amp; đợt thi</h1>
-        <button className="button primary" type="button" disabled={locked} aria-expanded={creatingTerm} aria-controls="term-create-block"
-          onClick={() => setCreatingTerm(!creatingTerm)}>
+        <button className="button primary" type="button" disabled={locked} aria-expanded={creatingTerm} aria-haspopup="dialog"
+          onClick={() => { setError(''); setNotice(''); setCreatingTerm(!creatingTerm); }}>
           <LuPlus aria-hidden="true" />Tạo kỳ học
         </button>
       </section>
+      {creatingTerm && typeof document !== 'undefined' ? createPortal(
+        <div className="create-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !locked) setCreatingTerm(false); }} onKeyDown={(event) => { if (event.key === 'Escape' && !locked) setCreatingTerm(false); }}>
+          <section className="create-modal is-term-creator" role="dialog" aria-modal="true" aria-labelledby="term-create-modal-title">
+            <header className="create-modal-head">
+              <div className="create-modal-heading"><p className="eyebrow">QUẢN LÝ KỲ THI</p><h2 id="term-create-modal-title">Tạo kỳ học</h2></div>
+              <button className="icon-button" type="button" aria-label="Đóng tạo kỳ học" disabled={locked} onClick={() => setCreatingTerm(false)}><LuX aria-hidden="true" /></button>
+            </header>
+            <form className="create-modal-body term-create-modal-form" onSubmit={(event) => void createTerm(event)}>
+              <label className="term-create-waves-toggle"><input type="checkbox" checked={withWaves} disabled={locked} onChange={(event) => setWithWaves(event.target.checked)} /><span>Tạo sẵn B3W (3 tuần), B5W (5 tuần), B10W (10 tuần)</span></label>
+              <div className="term-create-modal-fields">
+                <label>Kỳ<DropdownSelect portal ariaLabel="Chọn mùa kỳ" value={season} onChange={setSeason} options={['SP', 'SU', 'FA'].map((value) => ({ value, label: `${value} · ${SEASON_LABELS[value]}` }))} placeholder="Chọn kỳ" /></label>
+                <label>Năm<input type="number" min={2020} max={2100} value={year} disabled={locked} onChange={(event) => setYear(Number(event.target.value) || new Date().getFullYear())} /></label>
+                <label className="is-wide">Tên kỳ (tùy chọn)<input value={termName} disabled={locked} onChange={(event) => setTermName(event.target.value)} placeholder={`Kỳ ${SEASON_LABELS[season]} ${year}`} maxLength={120} autoComplete="off" /></label>
+                <label>Bắt đầu<input type="date" value={termStart} disabled={locked} onChange={(event) => { datesTouched.current = true; setTermStart(event.target.value); }} required /></label>
+                <label>Kết thúc<input type="date" value={termEnd} disabled={locked} onChange={(event) => { datesTouched.current = true; setTermEnd(event.target.value); }} required /></label>
+              </div>
+              {error ? <p className="flash error" role="alert">{error}</p> : null}
+              <footer className="term-modal-actions">
+                <button className="button secondary" type="button" disabled={locked} onClick={() => setCreatingTerm(false)}>Hủy</button>
+                <button className="button primary" type="submit" disabled={locked || !termStart || !termEnd}>{pending === 'create-term' ? 'Đang tạo…' : 'Tạo kỳ học'}</button>
+              </footer>
+            </form>
+          </section>
+        </div>, document.body,
+      ) : null}
       <section className="panel term-board" aria-label="Kỳ thi và đợt thi">
-        <div className="term-create-block" id="term-create-block" hidden={!creatingTerm}>
-          <div className="panel-title"><h2>Kỳ học mới</h2><label className="term-waves-toggle"><input type="checkbox" checked={withWaves} onChange={(event) => setWithWaves(event.target.checked)} /><span>Tạo sẵn 3 đợt PE / FE / RE</span></label></div>
-          <form className="form-grid term-create-form" onSubmit={(event) => void createTerm(event)}>
-            <label>Kỳ<DropdownSelect ariaLabel="Chọn mùa kỳ" value={season} onChange={setSeason} options={['SP', 'SU', 'FA'].map((value) => ({ value, label: `${value} · ${SEASON_LABELS[value]}` }))} placeholder="Chọn kỳ" /></label>
-            <label>Năm<input type="number" min={2020} max={2100} value={year} onChange={(event) => setYear(Number(event.target.value) || new Date().getFullYear())} /></label>
-            <label>Tên kỳ (tùy chọn)<input value={termName} onChange={(event) => setTermName(event.target.value)} placeholder={`Kỳ ${SEASON_LABELS[season]} ${year}`} maxLength={120} autoComplete="off" /></label>
-            <label>Bắt đầu<input type="date" value={termStart} onChange={(event) => { datesTouched.current = true; setTermStart(event.target.value); }} /></label>
-            <label>Kết thúc<input type="date" value={termEnd} onChange={(event) => { datesTouched.current = true; setTermEnd(event.target.value); }} /></label>
-            <div className="form-end"><button className="button primary" type="submit" disabled={locked || !termStart || !termEnd}>{pending === 'create-term' ? 'Đang tạo…' : 'Lưu kỳ học'}</button></div>
-          </form>
-        </div>
-
         {error ? <div className="flash error" role="alert">{error}</div> : null}
         {notice ? <div className="flash success" role="status">{notice}</div> : null}
 
@@ -174,39 +210,29 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
                   onClick={() => (editTermId === activeTerm.id ? setEditTermId('') : openTermEdit(activeTerm))}><LuPencil aria-hidden="true" /></button>
                 <button className="button danger-quiet compact term-action-icon" type="button" title="Xóa kỳ học" aria-label="Xóa kỳ học" disabled={locked}
                   onClick={() => setConfirm(confirm?.kind === 'term' && confirm.id === activeTerm.id ? null : { kind: 'term', id: activeTerm.id, label: activeTerm.code })}><LuTrash2 aria-hidden="true" /></button>
-                <button className="button primary compact term-add-wave" type="button" aria-expanded={addWaveTermId === activeTerm.id} disabled={locked}
+                <button className="button primary compact term-add-wave" type="button" aria-expanded={addWaveTermId === activeTerm.id} aria-haspopup="dialog" disabled={locked}
                   onClick={() => (addWaveTermId === activeTerm.id ? setAddWaveTermId('') : openAddWave(activeTerm))}><LuPlus aria-hidden="true" />Thêm đợt</button>
               </div>
             </div>
 
-            {confirm?.kind === 'term' && confirm.id === activeTerm.id ? (
-              <div className="confirm-strip" role="alert">
-                <span>Xóa kỳ <strong>{activeTerm.code}</strong> và toàn bộ đợt bên trong? Kỳ đang có ca thi sẽ bị chặn xóa.</span>
-                <div>
-                  <button className="button danger-quiet compact" type="button" disabled={locked} onClick={() => void run(`del-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}`, { method: 'DELETE' }), `Đã xóa kỳ ${activeTerm.code}.`).then((ok) => { if (ok) setConfirm(null); })}>Xóa vĩnh viễn</button>
-                  <button className="button secondary compact" type="button" onClick={() => setConfirm(null)}>Hủy</button>
-                </div>
-              </div>
-            ) : null}
-
             {editTermId === activeTerm.id ? (
               <div className="term-inline-form">
-                <label>Tên kỳ<input value={editTerm.name} onChange={(event) => setEditTerm({ ...editTerm, name: event.target.value })} maxLength={120} /></label>
-                <label>Bắt đầu<input type="date" value={editTerm.startsAt} onChange={(event) => setEditTerm({ ...editTerm, startsAt: event.target.value })} /></label>
-                <label>Kết thúc<input type="date" value={editTerm.endsAt} onChange={(event) => setEditTerm({ ...editTerm, endsAt: event.target.value })} /></label>
+                <label>Tên kỳ<input autoFocus value={editTerm.name} onChange={(event) => setEditTerm({ ...editTerm, name: event.target.value })} maxLength={120} required minLength={2} /></label>
+                <label>Bắt đầu<input type="date" value={editTerm.startsAt} onChange={(event) => setEditTerm({ ...editTerm, startsAt: event.target.value })} required /></label>
+                <label>Kết thúc<input type="date" value={editTerm.endsAt} onChange={(event) => setEditTerm({ ...editTerm, endsAt: event.target.value })} required /></label>
                 <div className="term-inline-actions">
-                  <button className="button primary compact" type="button" disabled={locked || editTerm.name.trim().length < 2} onClick={() => void run(`edit-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}`, {
+                  <button className="button primary compact" type="button" disabled={locked || editTerm.name.trim().length < 2 || !editTerm.startsAt || !editTerm.endsAt} onClick={() => void run(`edit-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}`, {
                     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ name: editTerm.name.trim(), startsAt: isoFromDate(editTerm.startsAt), endsAt: isoFromDate(editTerm.endsAt, true) }),
                   }), `Đã cập nhật kỳ ${activeTerm.code}.`).then((ok) => { if (ok) setEditTermId(''); })}>Lưu</button>
-                  <button className="button secondary compact" type="button" onClick={() => setEditTermId('')}>Hủy</button>
+                  <button className="button secondary compact" type="button" disabled={locked} onClick={() => setEditTermId('')}>Hủy</button>
                 </div>
               </div>
             ) : null}
 
             <div className="term-wave-wrap">
               <table className="term-wave-table">
-                <thead><tr><th scope="col">Mã đợt</th><th scope="col">Tên đợt</th><th scope="col">Thời gian</th><th scope="col">Trạng thái</th><th scope="col">Ca</th><th scope="col">SV</th><th scope="col">Phòng</th><th scope="col">Môn</th><th scope="col">Thao tác</th></tr></thead>
+                <thead><tr><th scope="col">Mã đợt</th><th scope="col">Tên đợt</th><th scope="col">Thời gian</th><th scope="col">Trạng thái</th><th scope="col">Khung ca</th><th scope="col">SV</th><th scope="col">Phòng</th><th scope="col">Môn</th><th scope="col">Thao tác</th></tr></thead>
                 <tbody>
                   {activeTerm.waves.map((wave) => (
                     <FragmentWave
@@ -224,7 +250,7 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
                       onCancelEdit={() => setEditWaveId('')}
                       onSaveEdit={() => { if (rejectClosedWave(wave)) return; void run(`edit-wave-${wave.id}`, () => calendarRequest(`/api/v1/exam-waves/${wave.id}`, {
                         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ name: editWave.name.trim(), kind: editWave.kind, startsAt: isoFromLocal(editWave.startsAt), endsAt: isoFromLocal(editWave.endsAt) }),
+                        body: JSON.stringify({ name: editWave.name.trim(), startsAt: isoFromLocal(editWave.startsAt), endsAt: isoFromLocal(editWave.endsAt) }),
                       }), `Đã cập nhật đợt ${wave.code}.`).then((ok) => { if (ok) setEditWaveId(''); }); }}
                       onDelete={() => { if (rejectClosedWave(wave)) return; void run(`del-wave-${wave.id}`, () => calendarRequest(`/api/v1/exam-waves/${wave.id}`, { method: 'DELETE' }), `Đã xóa đợt ${wave.code}.`).then((ok) => { if (ok) setConfirm(null); }); }}
                       slotsOpen={slotsWaveId === wave.id}
@@ -233,26 +259,6 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
                       onRoster={() => { if (rosterWaveId === wave.id) { setRosterWaveId(''); return; } if (rejectClosedWave(wave)) return; setSlotsWaveId(''); setRosterWaveId(wave.id); }}
                     />
                   ))}
-                  {addWaveTermId === activeTerm.id ? (
-                    <tr className="term-add-row">
-                      <td colSpan={9}>
-                        <div className="term-inline-form">
-                          <label>Mã đợt<input value={newWave.code} onChange={(event) => setNewWave({ ...newWave, code: event.target.value.toUpperCase() })} placeholder="VD: PE, FE, RE, MOCK" maxLength={8} /></label>
-                          <label>Tên đợt<input value={newWave.name} onChange={(event) => setNewWave({ ...newWave, name: event.target.value })} placeholder="Đợt thi thử" maxLength={120} /></label>
-                          <label>Loại<select value={newWave.kind} onChange={(event) => setNewWave({ ...newWave, kind: event.target.value })}>{WAVE_KIND_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-                          <label>Bắt đầu<input type="datetime-local" value={newWave.startsAt} onChange={(event) => setNewWave({ ...newWave, startsAt: event.target.value })} /></label>
-                          <label>Kết thúc<input type="datetime-local" value={newWave.endsAt} onChange={(event) => setNewWave({ ...newWave, endsAt: event.target.value })} /></label>
-                          <div className="term-inline-actions">
-                            <button className="button primary compact" type="button" disabled={locked || !/^[A-Z][A-Z0-9]{1,7}$/.test(newWave.code.trim()) || newWave.name.trim().length < 2 || !newWave.startsAt || !newWave.endsAt} onClick={() => void run(`add-wave-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}/waves`, {
-                              method: 'POST', headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ code: newWave.code.trim(), name: newWave.name.trim(), kind: newWave.kind, startsAt: isoFromLocal(newWave.startsAt), endsAt: isoFromLocal(newWave.endsAt) }),
-                            }), `Đã thêm đợt ${newWave.code.trim()} vào kỳ ${activeTerm.code}.`).then((ok) => { if (ok) setAddWaveTermId(''); })}>Thêm đợt</button>
-                            <button className="button secondary compact" type="button" onClick={() => setAddWaveTermId('')}>Hủy</button>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : null}
                   {!activeTerm.waves.length && addWaveTermId !== activeTerm.id ? (
                     <tr><td colSpan={9} className="term-wave-empty">Kỳ này chưa có đợt thi nào.</td></tr>
                   ) : null}
@@ -268,6 +274,49 @@ export default function ExamTermsManager({ terms, busy, onChanged, onOpenCatalog
           </div>
         )}
       </section>
+      {confirm?.kind === 'term' && activeTerm && confirm.id === activeTerm.id && typeof document !== 'undefined' ? createPortal(
+        <div className="create-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !locked) setConfirm(null); }} onKeyDown={(event) => { if (event.key === 'Escape' && !locked) setConfirm(null); }}>
+          <section className="term-delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="term-delete-title" aria-describedby="term-delete-description">
+            <div className="term-delete-icon"><LuTrash2 aria-hidden="true" /></div>
+            <h2 id="term-delete-title">Xóa kỳ {activeTerm.code}?</h2>
+            <p id="term-delete-description">Toàn bộ đợt trong kỳ cũng sẽ bị xóa. Kỳ đang có ca thi sẽ không thể xóa.</p>
+            {error ? <p className="flash error" role="alert">{error}</p> : null}
+            <footer className="term-delete-actions">
+              <button className="button secondary" type="button" disabled={locked} onClick={() => setConfirm(null)}>Hủy</button>
+              <button className="button danger-quiet" type="button" disabled={locked} onClick={() => void run(`del-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}`, { method: 'DELETE' }), `Đã xóa kỳ ${activeTerm.code}.`).then((ok) => { if (ok) setConfirm(null); })}>{pending === `del-term-${activeTerm.id}` ? 'Đang xóa…' : 'Xóa kỳ'}</button>
+            </footer>
+          </section>
+        </div>, document.body,
+      ) : null}
+      {addingWaveTerm && typeof document !== 'undefined' ? createPortal(
+        <div className="create-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !locked) setAddWaveTermId(''); }} onKeyDown={(event) => { if (event.key === 'Escape' && !locked) setAddWaveTermId(''); }}>
+          <section className="create-modal is-wave-creator" role="dialog" aria-modal="true" aria-labelledby="wave-create-modal-title">
+            <header className="create-modal-head">
+              <div className="create-modal-heading"><p className="eyebrow">{`KỲ ${addingWaveTerm.code}`}</p><h2 id="wave-create-modal-title">Thêm đợt thi</h2></div>
+              <button className="icon-button" type="button" aria-label="Đóng thêm đợt thi" disabled={locked} onClick={() => setAddWaveTermId('')}><LuX aria-hidden="true" /></button>
+            </header>
+            <form className="create-modal-body term-wave-create-form" onSubmit={(event) => {
+              event.preventDefault();
+              void run(`add-wave-${addingWaveTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${addingWaveTerm.id}/waves`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code: newWave.code.trim(), name: newWave.name.trim(), startsAt: isoFromLocal(newWave.startsAt), endsAt: isoFromLocal(newWave.endsAt) }),
+              }), `Đã thêm đợt ${newWave.code.trim()} vào kỳ ${addingWaveTerm.code}.`).then((ok) => { if (ok) setAddWaveTermId(''); });
+            }}>
+              <div className="term-wave-create-fields">
+                <label>Mã đợt<input autoFocus value={newWave.code} onChange={(event) => setNewWaveCode(addingWaveTerm, event.target.value)} placeholder="VD: B3W" maxLength={8} required pattern="[A-Z][A-Z0-9]{1,7}" /></label>
+                <label>Tên đợt<input value={newWave.name} onChange={(event) => setNewWave({ ...newWave, name: event.target.value })} placeholder="Đợt thi 3 tuần" maxLength={120} required minLength={2} /></label>
+                <label>Bắt đầu<input type="datetime-local" value={newWave.startsAt} onChange={(event) => setNewWave({ ...newWave, startsAt: event.target.value })} required /></label>
+                <label>Kết thúc<input type="datetime-local" value={newWave.endsAt} onChange={(event) => setNewWave({ ...newWave, endsAt: event.target.value })} required /></label>
+              </div>
+              {error ? <p className="flash error" role="alert">{error}</p> : null}
+              <footer className="term-modal-actions">
+                <button className="button secondary" type="button" disabled={locked} onClick={() => setAddWaveTermId('')}>Hủy</button>
+                <button className="button primary" type="submit" disabled={locked || !/^[A-Z][A-Z0-9]{1,7}$/.test(newWave.code.trim()) || newWave.name.trim().length < 2 || !newWave.startsAt || !newWave.endsAt}>{pending === `add-wave-${addingWaveTerm.id}` ? 'Đang thêm…' : 'Thêm đợt'}</button>
+              </footer>
+            </form>
+          </section>
+        </div>, document.body,
+      ) : null}
       {slotsWave ? <ExamSlotsManager key={slotsWave.id} wave={slotsWave} onClose={() => setSlotsWaveId('')} /> : null}
       {rosterWave ? <ExamWaveRosterManager key={rosterWave.id} wave={rosterWave} onOpenCatalog={onOpenCatalog} onChanged={onChanged} onClose={() => setRosterWaveId('')} /> : null}
       {closedWaveToast && typeof document !== 'undefined' ? createPortal(<div className="toast-stack">
@@ -286,8 +335,8 @@ type FragmentWaveProps = {
   locked: boolean;
   pending: string;
   editing: boolean;
-  editWave: { name: string; kind: string; startsAt: string; endsAt: string };
-  setEditWave: (value: { name: string; kind: string; startsAt: string; endsAt: string }) => void;
+  editWave: { name: string; startsAt: string; endsAt: string };
+  setEditWave: (value: { name: string; startsAt: string; endsAt: string }) => void;
   confirming: boolean;
   onEdit: () => void;
   onConfirm: () => void;
@@ -306,13 +355,13 @@ function FragmentWave({ wave, locked, pending, editing, editWave, setEditWave, c
   return (
     <>
       <tr>
-        <td><span className={`wave-code-chip kind-${wave.kind.toLowerCase()}`}>{wave.code}</span></td>
+        <td><span className="wave-code-chip">{wave.code}</span></td>
         <td className="term-wave-name">
-          {wave.name}{wave.kind === 'CUSTOM' ? <small>{WAVE_KIND_LABELS.CUSTOM}</small> : null}
+          {wave.name}
           <div className="term-wave-mobile-meta">
             <span>{windowLabel(wave.startsAt, wave.endsAt)}</span>
             <span className={`wave-state-pill ${state}`}>{WAVE_STATE_LABELS[state]}</span>
-            <span>{wave.sessionCount.toLocaleString('vi-VN')} ca</span>
+            <span>{(wave.slotCount ?? 0).toLocaleString('vi-VN')} khung ca</span>
             <span>{(wave.studentCount ?? 0).toLocaleString('vi-VN')} SV</span>
             <span>{(wave.roomCount ?? 0).toLocaleString('vi-VN')} phòng</span>
             <span>{(wave.subjectCount ?? 0).toLocaleString('vi-VN')} môn</span>
@@ -320,7 +369,7 @@ function FragmentWave({ wave, locked, pending, editing, editWave, setEditWave, c
         </td>
         <td>{windowLabel(wave.startsAt, wave.endsAt)}</td>
         <td><span className={`wave-state-pill ${state}`}>{WAVE_STATE_LABELS[state]}</span></td>
-        <td>{wave.sessionCount.toLocaleString('vi-VN')}</td>
+        <td>{(wave.slotCount ?? 0).toLocaleString('vi-VN')}</td>
         <td>{(wave.studentCount ?? 0).toLocaleString('vi-VN')}</td>
         <td>{(wave.roomCount ?? 0).toLocaleString('vi-VN')}</td>
         <td>{(wave.subjectCount ?? 0).toLocaleString('vi-VN')}</td>
@@ -353,10 +402,9 @@ function FragmentWave({ wave, locked, pending, editing, editWave, setEditWave, c
       ) : null}
       {editing ? (
         <tr className="term-edit-row">
-          <td colSpan={9}>
+          <td colSpan={10}>
             <div className="term-inline-form">
               <label>Tên đợt<input value={editWave.name} onChange={(event) => setEditWave({ ...editWave, name: event.target.value })} maxLength={120} /></label>
-              <label>Loại<select value={editWave.kind} onChange={(event) => setEditWave({ ...editWave, kind: event.target.value })}>{WAVE_KIND_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
               <label>Bắt đầu<input type="datetime-local" value={editWave.startsAt} onChange={(event) => setEditWave({ ...editWave, startsAt: event.target.value })} /></label>
               <label>Kết thúc<input type="datetime-local" value={editWave.endsAt} onChange={(event) => setEditWave({ ...editWave, endsAt: event.target.value })} /></label>
               <div className="term-inline-actions">

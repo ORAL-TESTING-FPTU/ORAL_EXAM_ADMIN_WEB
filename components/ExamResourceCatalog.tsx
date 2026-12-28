@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { LuBookOpen, LuBuilding2, LuChevronLeft, LuChevronRight, LuPencil, LuPlus, LuSearch, LuTrash2, LuX } from 'react-icons/lu';
+import { LuBookOpen, LuBuilding2, LuChevronLeft, LuChevronRight, LuPencil, LuPlus, LuTrash2, LuX } from 'react-icons/lu';
 import { calendarRequest } from './exam-calendar';
 
 export type ExamCatalogKind = 'subjects' | 'rooms';
@@ -104,12 +104,6 @@ export default function ExamResourceCatalog({ kind }: { kind: ExamCatalogKind })
     <>
       <section className="page-heading exam-organization-heading">
         <div className="exam-catalog-page-title"><p className="eyebrow">DANH MỤC TỔ CHỨC THI</p><h1>{isRoom ? 'Phòng thi' : 'Môn thi'}</h1><p className="muted">{isRoom ? 'Quản lý phòng và sức chứa để đăng ký vào từng đợt thi.' : 'Quản lý các môn học có thể mở trong từng đợt thi.'}</p></div>
-        <div className="exam-catalog-heading-actions">
-          {data ? <span className="exam-catalog-count"><strong>{data.total.toLocaleString('vi-VN')}</strong>{isRoom ? 'phòng' : 'môn'}</span> : null}
-          <button className={`button ${editor ? 'secondary' : 'primary'}`} type="button" disabled={pending} onClick={() => editor ? (setEditor(null), setError('')) : openEditor()}>
-            {editor ? <LuX aria-hidden="true" /> : <LuPlus aria-hidden="true" />}{editor ? 'Đóng biểu mẫu' : isRoom ? 'Thêm phòng' : 'Thêm môn'}
-          </button>
-        </div>
       </section>
       <section className="panel exam-catalog" aria-labelledby="exam-catalog-heading">
         <header className="exam-catalog-toolbar">
@@ -117,8 +111,12 @@ export default function ExamResourceCatalog({ kind }: { kind: ExamCatalogKind })
           <form className="exam-catalog-search" role="search" onSubmit={search}>
             <input aria-label={`Tìm ${label}`} type="search" placeholder="Tìm theo mã hoặc tên" maxLength={160} value={query}
               disabled={pending} onChange={(event) => setQuery(event.target.value)} />
-            <button className="button secondary compact" aria-label={`Tìm ${label}`} disabled={pending}><LuSearch aria-hidden="true" /></button>
           </form>
+          <div className="exam-catalog-toolbar-actions">
+            <button className={`button ${editor ? 'secondary' : 'primary'}`} type="button" disabled={pending} onClick={() => editor ? (setEditor(null), setError('')) : openEditor()}>
+              {editor ? <LuX aria-hidden="true" /> : <LuPlus aria-hidden="true" />}{editor ? 'Đóng biểu mẫu' : isRoom ? 'Thêm phòng' : 'Thêm môn'}
+            </button>
+          </div>
         </header>
 
         {notice ? <div className="flash success" role="status">{notice}</div> : null}

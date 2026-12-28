@@ -1,6 +1,6 @@
 export type ExamWave = {
-  id: string; termId: string; code: string; name: string; kind: string;
-  startsAt: string; endsAt: string; sortOrder: number; sessionCount: number;
+  id: string; termId: string; code: string; name: string;
+  startsAt: string; endsAt: string; sortOrder: number; sessionCount: number; slotCount?: number;
   studentCount?: number; roomCount?: number; subjectCount?: number;
 };
 
@@ -14,19 +14,6 @@ export type ExamTerm = {
 };
 
 export const SEASON_LABELS: Record<string, string> = { SP: 'Spring', SU: 'Summer', FA: 'Fall' };
-export const WAVE_KIND_LABELS: Record<string, string> = {
-  PRACTICAL: 'Thi thực hành',
-  FINAL: 'Thi kết thúc học phần',
-  RETAKE: 'Thi lại / cải thiện',
-  CUSTOM: 'Đợt khác',
-};
-export const WAVE_KIND_OPTIONS = [
-  { value: 'PRACTICAL', label: 'Thi thực hành (PE)' },
-  { value: 'FINAL', label: 'Thi kết thúc học phần (FE)' },
-  { value: 'RETAKE', label: 'Thi lại / cải thiện (RE)' },
-  { value: 'CUSTOM', label: 'Đợt khác' },
-];
-
 export type WaveState = 'open' | 'upcoming' | 'closed';
 export function waveState(wave: { startsAt: string; endsAt: string }, now = Date.now()): WaveState {
   if (now < new Date(wave.startsAt).getTime()) return 'upcoming';
@@ -72,7 +59,9 @@ export async function calendarRequest<T>(path: string, init?: RequestInit): Prom
     const code = typeof body?.error === 'string' ? body.error : '';
     const messages: Record<string, string> = {
       TERM_ALREADY_EXISTS: 'Kỳ học này đã tồn tại.',
+      TERM_TOO_SHORT_FOR_DEFAULT_WAVES: 'Kỳ học phải dài ít nhất 10 tuần để tạo đủ các đợt mặc định.',
       WAVE_CODE_ALREADY_EXISTS: 'Mã đợt đã tồn tại trong kỳ.',
+      WAVE_DURATION_MISMATCH: 'Mã B3W, B5W hoặc B10W phải có khung ngày đúng 3, 5 hoặc 10 tuần.',
       TERM_IN_USE: 'Kỳ đang có ca thi nên không thể xóa.',
       WAVE_IN_USE: 'Đợt đang có ca thi nên không thể xóa.',
       TERM_WINDOW_CONFLICTS_WITH_SESSIONS: 'Khung kỳ mới sẽ làm ca nháp, đã lên lịch hoặc đang thi nằm ngoài kỳ.',
@@ -101,6 +90,18 @@ export async function calendarRequest<T>(path: string, init?: RequestInit): Prom
       ACTIVE_STUDENT_NOT_FOUND: 'Không tìm thấy tài khoản sinh viên đang hoạt động.',
       STUDENT_ALREADY_IN_WAVE: 'Sinh viên đã có trong đợt này.',
       WAVE_STUDENT_IN_USE: 'Sinh viên đã được xếp vào phiên trong đợt, không thể gỡ khỏi danh sách.',
+      STUDENTS_NOT_IN_WAVE: 'Một số sinh viên chưa được thêm vào danh sách chung của đợt.',
+      ACTIVE_STUDENTS_NOT_FOUND: 'Một số mã sinh viên không tồn tại hoặc tài khoản đã ngừng hoạt động.',
+      WAVE_SUBJECT_STUDENT_IN_USE: 'Sinh viên đã được xếp vào phiên của môn này, không thể gỡ khỏi môn.',
+      WAVE_SUBJECT_STUDENT_NOT_FOUND: 'Không tìm thấy sinh viên trong danh sách môn của đợt.',
+      STUDENT_NOT_ASSIGNED_TO_SUBJECT: 'Sinh viên chưa được gán vào môn thi này.',
+      SUBJECT_HAS_EXISTING_SESSIONS: 'Môn này đã có phiên thi. Hãy kiểm tra phiên hiện có trước khi tạo thêm.',
+      ALLOCATION_PLAN_STALE: 'Lịch hoặc danh sách sinh viên đã thay đổi. Hãy tính lại phương án rồi xác nhận lại.',
+      NO_ALLOCATABLE_STUDENTS: 'Không có sinh viên nào có thể xếp trong phương án hiện tại.',
+      SESSION_ALLOCATOR_UNAVAILABLE: 'Dịch vụ tối ưu lịch thi đang không khả dụng. Hãy thử lại sau.',
+      SESSION_ALLOCATOR_NO_SOLUTION: 'Solver chưa tìm được phương án khả thi trong thời gian cho phép.',
+      SESSION_ALLOCATOR_INVALID_RESPONSE: 'Dịch vụ tối ưu trả về phương án không hợp lệ. Hãy tính lại hoặc báo quản trị hệ thống.',
+      INVALID_ALLOCATION_PLACEMENTS: 'Phương án gửi lên không hợp lệ. Hãy tính lại trước khi tạo phiên.',
       TERM_WAVE_MISMATCH: 'Đợt thi không thuộc kỳ đã chọn.',
       SESSION_OR_EXAM_CODE_ALREADY_EXISTS: 'Session code or exam code is already in use.',
       INVALID_EXAM_CODE_FORMAT: 'Use TERM_WAVE_YYYYDDMM, with _001 for another session on the same day.',

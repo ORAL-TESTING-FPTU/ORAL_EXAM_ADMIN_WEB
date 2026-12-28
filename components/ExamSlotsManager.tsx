@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LuCalendarClock, LuPencil, LuPlus, LuTrash2, LuUsers, LuX } from 'react-icons/lu';
+import DropdownSelect from './DropdownSelect';
 import { type ExamSlot, type ExamWave, calendarRequest, windowLabel } from './exam-calendar';
 
 type Proctor = { id: string; fullName: string; email: string | null };
@@ -254,10 +255,17 @@ export default function ExamSlotsManager({ wave, onClose }: { wave: ExamWave; on
                               <>
                                 {availableProctors.length ? (
                                   <form onSubmit={addProctor}>
-                                    <select aria-label="Chọn giám thị" disabled={pending} value={proctorId} onChange={(event) => setProctorId(event.target.value)}>
-                                      <option value="">Chọn giám thị</option>
-                                      {availableProctors.map((item) => <option key={item.id} value={item.id}>{item.fullName}{item.email ? ` · ${item.email}` : ''}</option>)}
-                                    </select>
+                                    <DropdownSelect
+                                      className="exam-slot-proctor-select"
+                                      portal
+                                      portalContainer={dialog.current}
+                                      ariaLabel="Chọn giám thị"
+                                      placeholder="Chọn giám thị"
+                                      value={proctorId}
+                                      onChange={setProctorId}
+                                      disabled={pending}
+                                      options={availableProctors.map((item) => ({ value: item.id, label: item.fullName, secondaryLabel: item.email ?? undefined }))}
+                                    />
                                     <button className="button primary compact" type="submit" disabled={pending || !proctorId}>Đăng ký</button>
                                   </form>
                                 ) : proctorRoster.registered.length ? <p>Tất cả giám thị đang hoạt động đã được đăng ký.</p> : null}

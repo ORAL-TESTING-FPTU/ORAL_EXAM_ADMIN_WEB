@@ -2,7 +2,7 @@
   "fixture": "module-a-b3w",
   "version": 1,
   "timezone": "Asia/Ho_Chi_Minh",
-  "description": "Đợt ba ngày, hai phiên song song ở hai phòng, nhiều giám thị, một sinh viên thi hai ngày khác nhau và một sinh viên ngoài đợt.",
+  "description": "Đợt ba tuần, các ca kiểm thử diễn ra nhiều ngày, hai phiên song song ở hai phòng, nhiều giám thị, một sinh viên thi hai ngày khác nhau và một sinh viên ngoài đợt.",
   "ids": {
     "termId": "b3000000-0000-4000-8000-000000000001",
     "waveId": "b3000000-0000-4000-8000-000000000002",
@@ -34,9 +34,9 @@
     "id": "b3000000-0000-4000-8000-000000000002",
     "termId": "b3000000-0000-4000-8000-000000000001",
     "code": "B3W",
-    "name": "B3W oral exam",
-    "startsAt": "2027-03-15T00:00:00+07:00",
-    "endsAt": "2027-03-17T23:59:59+07:00",
+    "name": "Đợt 3 tuần",
+    "startsAt": "2027-03-01T00:00:00+07:00",
+    "endsAt": "2027-03-21T23:59:59+07:00",
     "subjects": ["b3000000-0000-4000-8000-000000000003"],
     "rooms": ["b3000000-0000-4000-8000-000000000004", "b3000000-0000-4000-8000-000000000005"],
     "students": ["b3000000-0000-4000-8000-000000000006", "b3000000-0000-4000-8000-000000000007"]

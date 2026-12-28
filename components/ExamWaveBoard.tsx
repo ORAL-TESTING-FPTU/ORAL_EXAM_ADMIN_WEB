@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { LuCalendarRange, LuPlus } from 'react-icons/lu';
-import { type ExamTerm, currentTerm, nextTerm, termState, waveState, WAVE_STATE_LABELS, WAVE_KIND_LABELS, windowLabel } from './exam-calendar';
+import { type ExamTerm, currentTerm, nextTerm, termState, waveState, WAVE_STATE_LABELS, windowLabel } from './exam-calendar';
 
 type BoardSession = { termId?: string | null; waveId?: string | null };
 
@@ -33,7 +33,7 @@ export default function ExamWaveBoard({ terms, sessions, onCreate, onManage }: E
       <section className="panel wave-board" aria-label="Kỳ thi và đợt thi">
         <div className="wave-board-empty">
           <LuCalendarRange aria-hidden="true" />
-          <div><strong>Chưa có kỳ học nào</strong><span>Tạo kỳ SP / SU / FA để tổ chức ca thi theo đợt PE, FE, RE.</span></div>
+          <div><strong>Chưa có kỳ học nào</strong><span>Tạo kỳ SP / SU / FA để tổ chức các đợt B3W, B5W, B10W.</span></div>
           <button className="button primary compact" type="button" onClick={onManage}><LuPlus aria-hidden="true" />Tạo kỳ đầu tiên</button>
         </div>
       </section>
@@ -69,10 +69,10 @@ export default function ExamWaveBoard({ terms, sessions, onCreate, onManage }: E
           const count = sessions.filter((session) => session.waveId === wave.id).length;
           return (
             <div className="wave-row" key={wave.id}>
-              <span className={`wave-code-chip kind-${wave.kind.toLowerCase()}`}>{wave.code}</span>
+              <span className="wave-code-chip">{wave.code}</span>
               <span className="wave-row-copy">
                 <strong>{wave.name}</strong>
-                <small><span className="wave-row-kind">{WAVE_KIND_LABELS[wave.kind] ?? wave.kind}</span><span className="wave-row-window">{windowLabel(wave.startsAt, wave.endsAt)}</span></small>
+                <small><span className="wave-row-window">{windowLabel(wave.startsAt, wave.endsAt)}</span></small>
               </span>
               <span className={`wave-state-pill ${state}`}>{WAVE_STATE_LABELS[state]}</span>
               <span className="wave-row-count"><strong>{count.toLocaleString('vi-VN')}</strong> ca</span>
@@ -82,7 +82,7 @@ export default function ExamWaveBoard({ terms, sessions, onCreate, onManage }: E
         })}
         {!term.waves.length ? (
           <div className="wave-board-empty compact-empty">
-            <div><strong>Kỳ này chưa có đợt thi</strong><span>Thêm đợt PE, FE, RE hoặc đợt tùy chỉnh để bắt đầu xếp ca.</span></div>
+            <div><strong>Kỳ này chưa có đợt thi</strong><span>Thêm đợt B3W, B5W, B10W hoặc một đợt tùy chỉnh để bắt đầu xếp ca.</span></div>
             <button className="button secondary compact" type="button" onClick={onManage}>Thêm đợt</button>
           </div>
         ) : null}

@@ -14,7 +14,7 @@ erDiagram
     EXAM_WAVE ||--o{ EXAM_SLOT : "có các ca"
     EXAM_WAVE ||--o{ WAVE_SUBJECT : "mở môn"
     SUBJECT ||--o{ WAVE_SUBJECT : "được mở trong đợt"
-    EXAM_WAVE ||--o{ WAVE_STUDENT : "có danh sách sinh viên"
+    EXAM_WAVE ||--o{ WAVE_STUDENT : "duy trì roster nội bộ"
     STUDENT ||--o{ WAVE_STUDENT : "tham gia đợt"
     EXAM_WAVE ||--o{ WAVE_ROOM : "đăng ký phòng"
     ROOM ||--o{ WAVE_ROOM : "được dùng trong đợt"
@@ -22,6 +22,8 @@ erDiagram
     PROCTOR ||--o{ SLOT_PROCTOR : "đăng ký ca"
     EXAM_SLOT ||--o{ EXAM_SESSION : "chứa phiên"
     WAVE_SUBJECT ||--o{ EXAM_SESSION : "được tổ chức thi"
+    WAVE_SUBJECT ||--o{ WAVE_SUBJECT_STUDENT : "có sinh viên dự thi"
+    WAVE_STUDENT ||--o{ WAVE_SUBJECT_STUDENT : "được gán vào môn"
     WAVE_ROOM ||--o{ EXAM_SESSION : "cung cấp phòng"
     ROOM ||--o{ EXAM_SESSION : "là nơi tổ chức"
     EXAM_SESSION ||--o{ SESSION_PROCTOR : "phân công giám thị"
@@ -45,7 +47,8 @@ erDiagram
 | `subject` | Danh mục môn theo mã môn. |
 | `wave_subject` | Các môn được mở trong từng đợt. |
 | `student` | Danh mục sinh viên theo mã sinh viên. |
-| `wave_student` | Danh sách sinh viên đủ điều kiện được xếp phiên trong đợt và thời điểm thêm. |
+| `wave_student` | Quan hệ nội bộ duy trì tập sinh viên có phân công môn trong đợt để khóa ngoại phiên và thí sinh tham chiếu; UI gán sinh viên trực tiếp vào `wave_subject_student`, không quản lý roster sinh viên riêng cấp đợt. |
+| `wave_subject_student` | Danh sách sinh viên được gán vào từng môn trong đợt; mỗi dòng phải tham chiếu đồng thời tới môn và sinh viên đã có trong cùng đợt. |
 | `room` | Danh mục phòng theo mã phòng và sức chứa. |
 | `wave_room` | Các phòng được đăng ký sử dụng trong đợt. |
 | `proctor` | Danh mục giám thị. |
@@ -60,6 +63,8 @@ erDiagram
 
 Ví dụ, đợt **B3W** có 5 ca mỗi ngày. Trong ca 2, PEN401 có thể tổ chức ở P.301 và P.302 thành hai phiên riêng. Sinh viên đã có tên trong B3W có thể được xếp thi ở P.301 lúc ca 2 và thi môn khác vào ca 5.
 
+Mã đợt `B3W`, `B5W`, `B10W` biểu thị cửa sổ lần lượt 3, 5 và 10 tuần. Các cửa sổ mặc định cùng kết thúc vào ngày cuối kỳ và bắt đầu lùi theo đúng số tuần. Kỳ có thể chứa các đợt này hoặc các đợt tùy chỉnh; không có trường loại thi riêng.
+
 ## Toàn vẹn dữ liệu
 
 | Quy tắc | Cách thể hiện hoặc thực thi |
@@ -68,6 +73,7 @@ Ví dụ, đợt **B3W** có 5 ca mỗi ngày. Trong ca 2, PEN401 có thể tổ
 | Một phòng có tối đa một phiên trong cùng ca. | `UNIQUE (slot_id, room_id)` trên `exam_session`. Khóa ngoại ghép với `wave_room` bảo đảm `room_id` khớp phòng đã đăng ký. |
 | Ca, môn và phòng của phiên phải cùng đợt. | DBML hiện kiểm tra sự tồn tại của từng tham chiếu. Khi triển khai, đề xuất thêm `wave_id` vào phiên và dùng khóa ngoại ghép với `exam_slot`, `wave_subject` và `wave_room`, kèm các khóa duy nhất tương ứng ở bảng đích. |
 | Sinh viên phải có tên trong đúng đợt trước khi xếp phiên. | Thêm `wave_id` vào `session_candidate` và dùng khóa ngoại ghép tới phiên và danh sách sinh viên của đợt. Khóa duy nhất hiện có ngăn xếp trùng một sinh viên trong cùng phiên. |
+| Sinh viên chỉ được xếp vào môn đã đăng ký trong đợt. | `wave_subject_student` có khóa ngoại ghép `(wave_id, subject_id)` tới `wave_subject` và `(wave_id, student_id)` tới `wave_student`. API từ chối xếp sinh viên vào phiên môn nếu chưa có liên kết này. |
 | Giám thị phải đăng ký đúng ca trước khi được phân công. | Thêm `slot_id` vào `session_proctor` và dùng khóa ngoại ghép tới phiên và bản đăng ký ca. Kiểm tra có ít nhất một phân công khi mở phiên. |
 | Một thí sinh có tối đa một bài trong phiên. | `UNIQUE (session_candidate_id)` trên `exam_attempt`. |
 | Bài cuối phải là lần nộp của chính bài thi. | Khóa ngoại ghép từ `exam_attempt.(id, final_submission_id)` tới `submission.(attempt_id, id)`. Tạo bài với con trỏ rỗng, tiếp nhận lần nộp rồi cập nhật con trỏ khi chốt. Kiểm tra lần nộp hợp lệ trong cùng giao dịch chốt bài. |

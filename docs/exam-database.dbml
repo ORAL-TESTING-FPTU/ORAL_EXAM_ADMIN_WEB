@@ -60,6 +60,19 @@ Table wave_student {
   }
 }
 
+Table wave_subject_student {
+  wave_id uuid [not null]
+  subject_id uuid [not null]
+  student_id uuid [not null]
+  added_at timestamp [not null, default: `now()`]
+  added_by_id uuid
+
+  indexes {
+    (wave_id, subject_id, student_id) [pk]
+    (wave_id, student_id, subject_id)
+  }
+}
+
 Table room {
   id uuid [pk]
   code varchar [not null, unique]
@@ -192,6 +205,8 @@ Ref: exam_wave.id < wave_subject.wave_id
 Ref: subject.id < wave_subject.subject_id
 Ref: exam_wave.id < wave_student.wave_id
 Ref: student.id < wave_student.student_id
+Ref: wave_subject.(wave_id, subject_id) < wave_subject_student.(wave_id, subject_id)
+Ref: wave_student.(wave_id, student_id) < wave_subject_student.(wave_id, student_id)
 Ref: exam_wave.id < wave_room.wave_id
 Ref: room.id < wave_room.room_id
 Ref: exam_slot.id < slot_proctor.slot_id

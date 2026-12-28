@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { LuArrowRight, LuCalendarClock, LuCalendarDays, LuCircleCheck, LuPlus, LuUsers } from 'react-icons/lu';
 import ExamWaveBoard from './ExamWaveBoard';
 import { type ExamTerm } from './exam-calendar';
@@ -33,6 +34,8 @@ const viNumber = (value: number) => value.toLocaleString('vi-VN');
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 
 export default function OverviewBoard({ sessions, terms, canOperate, isProctor, onOpenSession, onCreateSession, onManageTerms, onCreateInWave, onViewSessions }: OverviewBoardProps) {
+  const [livePage, setLivePage] = useState(1);
+  const livePageSize = 4;
   const scheduledSessions = sessions
     .filter((item) => item.status === 'SCHEDULED')
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
@@ -41,6 +44,9 @@ export default function OverviewBoard({ sessions, terms, canOperate, isProctor, 
     .filter((item) => item.status === 'IN_PROGRESS')
     .sort((a, b) => new Date(a.endsAt).getTime() - new Date(b.endsAt).getTime());
   const inProgressCount = ongoingSessions.length;
+  const livePageCount = Math.max(1, Math.ceil(inProgressCount / livePageSize));
+  const safeLivePage = Math.min(livePage, livePageCount);
+  const visibleOngoingSessions = ongoingSessions.slice((safeLivePage - 1) * livePageSize, safeLivePage * livePageSize);
   const liveCandidates = ongoingSessions.reduce((sum, item) => sum + item.candidates.length, 0);
   const candidateCount = sessions.reduce((count, item) => count + item.candidates.length, 0);
   const statusSummary = [
@@ -74,13 +80,16 @@ export default function OverviewBoard({ sessions, terms, canOperate, isProctor, 
         <div className="overview-title-wrap"><div><h2>Ca đang diễn ra</h2><p className="muted">Mở theo dõi tiến độ thí sinh của từng ca.</p></div></div>
         <span className="overview-count-pill live">{inProgressCount} đang thi</span>
       </div>
-      {ongoingSessions.length ? <div className="overview-session-list">{ongoingSessions.map((item) => (
+      {ongoingSessions.length ? <><div className="overview-session-list">{visibleOngoingSessions.map((item) => (
         <button className="overview-session-row overview-live-row" key={item.id} type="button" onClick={() => onOpenSession(item.id, isProctor ? 'students' : 'progress')}>
           <span className="overview-session-copy"><strong>{item.name}</strong><small>{item.code} · {item.subject} · Kết thúc {timeLabel(item.endsAt)}</small></span>
           <span className="overview-live-candidates"><LuUsers aria-hidden="true" />{viNumber(item.candidates.length)} thí sinh</span>
           <span className="overview-live-cta">Theo dõi <LuArrowRight aria-hidden="true" /></span>
         </button>
-      ))}</div> : <div className="overview-compact-empty"><LuCircleCheck aria-hidden="true" /><div><strong>Hiện không có ca thi đang diễn ra</strong><span>Ca được bắt đầu sẽ xuất hiện tại đây.</span></div></div>}
+      ))}</div>{livePageCount > 1 ? <div className="session-table-pagination overview-live-pagination">
+        <span className="session-pagination-summary">Hiển thị <strong>{(safeLivePage - 1) * livePageSize + 1}–{Math.min(safeLivePage * livePageSize, inProgressCount)}</strong> trong <strong>{inProgressCount}</strong> ca</span>
+        <div className="session-pagination-controls"><button type="button" disabled={safeLivePage <= 1} aria-label="Trang ca trước" onClick={() => setLivePage(safeLivePage - 1)}>Trước</button><span>Trang <strong>{safeLivePage}</strong> / {livePageCount}</span><button type="button" disabled={safeLivePage >= livePageCount} aria-label="Trang ca sau" onClick={() => setLivePage(safeLivePage + 1)}>Sau</button></div>
+      </div> : null}</> : <div className="overview-compact-empty"><LuCircleCheck aria-hidden="true" /><div><strong>Hiện không có ca thi đang diễn ra</strong><span>Ca được bắt đầu sẽ xuất hiện tại đây.</span></div></div>}
     </article>
   );
 

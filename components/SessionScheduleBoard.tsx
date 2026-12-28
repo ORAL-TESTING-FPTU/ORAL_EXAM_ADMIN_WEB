@@ -9,7 +9,7 @@ export type ScheduleSession = {
   startsAt: string; endsAt: string; examCode: string | null; status: string;
   candidates: unknown[];
   term: { code: string } | null;
-  wave: { code: string; kind: string } | null;
+  wave: { code: string } | null;
 };
 
 type SessionScheduleBoardProps = {

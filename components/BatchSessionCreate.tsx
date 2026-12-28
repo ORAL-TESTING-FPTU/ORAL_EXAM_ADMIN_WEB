@@ -198,7 +198,7 @@ export default function BatchSessionCreate({ terms, sessions, onCreated }: Batch
           <h3 id="batch-placement-title">Thông tin đợt thi</h3>
           <div className="batch-grid batch-placement-grid">
             <label>Kỳ học<DropdownSelect portal ariaLabel="Chọn kỳ học" value={termId} onChange={pickTerm} options={terms.map((item) => ({ value: item.id, label: item.name, secondaryLabel: windowLabel(item.startsAt, item.endsAt), leading: <span className="term-code-chip">{item.code}</span> }))} placeholder="Chọn kỳ học" /></label>
-            <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={pickWave} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className={`wave-code-chip kind-${item.kind.toLowerCase()}`}>{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
+            <label>Đợt thi<DropdownSelect portal ariaLabel="Chọn đợt thi" value={waveId} onChange={pickWave} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, secondaryLabel: `${windowLabel(item.startsAt, item.endsAt)} · ${WAVE_STATE_LABELS[waveState(item)]}`, leading: <span className="wave-code-chip">{item.code}</span> }))} placeholder="Chọn đợt thi" /></label>
             <label>Môn thi<DropdownSelect portal ariaLabel="Chọn môn trong đợt" value={subjectId} onChange={(id) => {
                 const next = roster.waveSubjects.find((item) => item.id === id);
                 setSubjectId(next?.id ?? '');
