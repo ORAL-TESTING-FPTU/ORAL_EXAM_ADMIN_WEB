@@ -85,3 +85,38 @@
   .icon { min-width: 44px; }
   .field { min-height: 44px; font-size: 16px; }
 }
+
+.radioGroup { display: grid; gap: 8px; }
+.radio {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  padding: 0;
+  border: 1px solid #9fb5a9;
+  border-radius: 50%;
+  background: white;
+  cursor: pointer;
+}
+.radio[data-state="checked"] { border-color: #176b5d; }
+.radio:focus-visible { outline: 2px solid #176b5d; outline-offset: 3px; }
+.radio:disabled { cursor: not-allowed; opacity: .5; }
+.radioDot { width: 8px; height: 8px; border-radius: 50%; background: #176b5d; }
+
+.checkbox {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 1px solid #9fb5a9;
+  border-radius: 4px;
+  background: white;
+  color: white;
+  cursor: pointer;
+}
+.checkbox[data-state="checked"] { border-color: #176b5d; background: #176b5d; }
+.checkbox svg { display: block; }
+.checkbox:focus-visible { outline: 2px solid #176b5d; outline-offset: 3px; }
+.checkbox:disabled { cursor: not-allowed; opacity: .5; }

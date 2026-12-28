@@ -338,7 +338,7 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
   const counts = { subjects: roster?.waveSubjects.length, rooms: roster?.waveRooms.length };
 
   return (
-    <dialog className="exam-wave-dialog" ref={dialog} id={`wave-roster-${wave.id}`} aria-labelledby={`wave-roster-heading-${wave.id}`}
+    <dialog className="exam-wave-dialog exam-roster-dialog" ref={dialog} id={`wave-roster-${wave.id}`} aria-labelledby={`wave-roster-heading-${wave.id}`}
       onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}>
       <div className="exam-wave-dialog-shell">
         <header className="exam-wave-dialog-header">
@@ -488,7 +488,7 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
                               const ok = await mutate(() => calendarRequest(path, { method: 'DELETE' }));
                               if (ok) {
                                 setNotice(managedSubject ? 'Đã gỡ sinh viên khỏi môn.' : 'Đã gỡ khỏi đợt.');
-                                heading.current?.focus();
+                                heading.current?.focus({ preventScroll: true });
                               }
                             }}>Gỡ</button>
                           </div>

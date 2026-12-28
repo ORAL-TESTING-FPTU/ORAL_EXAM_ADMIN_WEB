@@ -3,10 +3,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LuCalendarClock, LuCheck, LuChevronDown, LuCircleAlert, LuDoorOpen, LuSparkles, LuUsers } from 'react-icons/lu';
 import DropdownSelect from './DropdownSelect';
+import WaveAllocation from './WaveAllocation';
 import { type ExamTerm, type ExamWave, calendarRequest, windowLabel } from './exam-calendar';
 
-type Subject = { id: string; code: string; name: string };
-type WaveRoster = { waveSubjects: Subject[]; waveSubjectStudents: Array<{ subjectId: string; studentId: string }> };
+type Subject = { partGapDays?: number; partSchedule?: string; feMinutes?: number | null; peMinutes?: number | null; id: string; code: string; name: string };
+export type WaveRoster = {
+  waveSubjects: Subject[];
+  waveRooms: Array<{ id: string; code: string }>;
+  waveSubjectStudents: Array<{ subjectId: string; studentId: string; student: PlannedStudent & { isActive: boolean } }>;
+};
 type PlannedStudent = { id: string; username: string | null; fullName: string };
 type PlannedRoom = { id: string; code: string; name: string; capacity: number; students: PlannedStudent[] };
 type PlannedSlot = { slot: { id: string; examDate: string; slotNo: number; startsAt: string; endsAt: string }; rooms: PlannedRoom[] };
@@ -34,7 +39,7 @@ export default function ExamSessionAllocation({ terms, initialTermId, initialWav
   terms: ExamTerm[];
   initialTermId: string;
   initialWaveId: string;
-  onCreated: (sessionCount: number, studentCount: number) => void;
+  onCreated: (sessionCount: number, studentCount: number, waveMode?: boolean) => void;
 }) {
   const [termId, setTermId] = useState(initialTermId);
   const [waveId, setWaveId] = useState(initialWaveId);
@@ -46,6 +51,8 @@ export default function ExamSessionAllocation({ terms, initialTermId, initialWav
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [showUnassigned, setShowUnassigned] = useState(false);
+  const [suggestSlots, setSuggestSlots] = useState(true);
+  const [savingWave, setSavingWave] = useState(false);
 
   useEffect(() => {
     setTermId(initialTermId);
@@ -129,21 +136,30 @@ export default function ExamSessionAllocation({ terms, initialTermId, initialWav
   return <div className="session-allocation">
     <div className="session-allocation-heading">
       <span><LuSparkles aria-hidden="true" /></span>
-      <div><h3>Tự xếp phòng và sinh viên</h3><p>Chia danh sách của một môn vào các ca và phòng còn chỗ.</p></div>
+      <div><h3>Tự xếp phòng và sinh viên</h3><p>Xếp các môn trong đợt theo lịch trống của từng sinh viên và phòng thi.</p></div>
     </div>
 
-    <div className="session-allocation-selectors">
+    <div className="session-allocation-selectors" inert={creating || planning || savingWave}>
       <label>Kỳ học<DropdownSelect portal searchable ariaLabel="Chọn kỳ học để xếp phiên" value={termId} onChange={chooseTerm} options={terms.map((item) => ({ value: item.id, label: item.name, leading: <span className="term-code-chip">{item.code}</span>, secondaryLabel: windowLabel(item.startsAt, item.endsAt) }))} placeholder="Chọn kỳ học" /></label>
       <label>Đợt thi<DropdownSelect portal searchable ariaLabel="Chọn đợt thi để xếp phiên" value={waveId} onChange={(value) => { setWaveId(value); setSubjectId(''); setPlan(null); }} options={(term?.waves ?? []).map((item) => ({ value: item.id, label: item.name, leading: <span className="wave-code-chip">{item.code}</span>, secondaryLabel: windowLabel(item.startsAt, item.endsAt) }))} placeholder="Chọn đợt thi" disabled={!term} /></label>
-      <label>Môn thi<DropdownSelect portal searchable ariaLabel="Chọn môn thi để xếp phiên" value={subjectId} onChange={(value) => { setSubjectId(value); setPlan(null); }} options={subjects.map((item) => ({ value: item.id, label: item.name, secondaryLabel: item.code }))} placeholder={loadingRoster ? 'Đang tải môn thi…' : 'Chọn môn thi'} disabled={!wave || loadingRoster || !subjects.length} /></label>
+      <label>Phạm vi xếp thi<DropdownSelect portal searchable ariaLabel="Chọn môn thi để xếp phiên" value={subjectId || 'all'} onChange={(value) => { setSubjectId(value === 'all' ? '' : value); setPlan(null); setError(''); }} options={[{ value: 'all', label: 'Toàn đợt', secondaryLabel: `${subjects.length} môn` }, ...subjects.map((item) => ({ value: item.id, label: item.name, secondaryLabel: item.code }))]} placeholder="Toàn đợt" disabled={loadingRoster || !wave || !subjects.length} /></label>
     </div>
 
-    <div className="session-allocation-actions">
+    <label className="wave-suggestion-toggle">
+      <input type="checkbox" checked={suggestSlots} disabled={savingWave || creating || planning}
+        onChange={(event) => { setSuggestSlots(event.target.checked); setPlan(null); setError(''); }} />
+      Đề xuất ca bổ sung khi còn lượt thi chưa xếp
+    </label>
+    {error ? <p className="flash error session-allocation-error" role="alert">{error}</p> : null}
+    {!subjectId || subject?.feMinutes || subject?.peMinutes || suggestSlots ? wave && roster && !loadingRoster ?
+      <WaveAllocation key={`${wave.id}:${subjectId}:${suggestSlots}`} waveId={wave.id} subjectId={subjectId}
+        roster={roster} suggestSlots={suggestSlots} onSaving={setSavingWave} onCreated={onCreated} />
+      : <p className="session-allocation-empty">{loadingRoster ? 'Đang tải danh sách…' : 'Chọn đợt thi để xem danh sách.'}</p>
+    : <><div className="session-allocation-actions">
       <p>{subject ? <><strong>{subject.code}</strong> · {subjectStudentCount} sinh viên được gán</> : 'Chọn kỳ, đợt và môn để xem phương án xếp.'}</p>
       <button className="button primary compact" type="button" disabled={!subjectId || planning || loadingRoster} onClick={() => void buildPlan()}><LuSparkles aria-hidden="true" />{planning ? 'Đang tính…' : plan ? 'Tính lại' : 'Tính phương án'}</button>
     </div>
 
-    {error ? <p className="flash error session-allocation-error" role="alert">{error}</p> : null}
     {plan ? <section className="session-allocation-result" aria-live="polite">
       <div className="session-allocation-summary">
         <div><strong>{plan.scheduledCount} / {plan.rosterCount}</strong><span>sinh viên được xếp</span></div>
@@ -166,6 +182,6 @@ export default function ExamSessionAllocation({ terms, initialTermId, initialWav
         {showUnassigned ? <ul>{plan.unassignedStudents.map((student) => <li key={student.id}><span><strong>{student.fullName}</strong><small>{student.username ?? student.id}</small></span><em>{student.reason === 'SCHEDULE_CONFLICT' ? 'Trùng lịch' : student.reason === 'SOLVER_LIMIT' ? 'Chưa tối ưu xong' : 'Thiếu chỗ'}</em></li>)}</ul> : null}
       </div> : null}
       <footer className="session-allocation-footer"><span>Phiên tạo ở trạng thái Nháp; chưa cần giám thị.</span><button className="button primary" type="button" disabled={!canCreate} onClick={() => void createSessions()}>{creating ? 'Đang tạo…' : `Tạo ${plannedSessionCount} phiên`}</button></footer>
-    </section> : null}
+    </section> : null}</>}
   </div>;
 }

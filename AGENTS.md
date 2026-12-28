@@ -15,3 +15,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Thiết kế giao diện
+
+- Khi thiết kế mới hoặc chỉnh sửa giao diện, sử dụng component shadcn/ui. Kiểm tra và tái sử dụng các component trong `components/ui` trước khi tạo component mới.
+- Nếu còn thiếu, bổ sung component shadcn/ui theo mẫu New York vào `components/ui`, dùng Radix UI cho các hành vi tương tác và CSS Modules theo quy ước của dự án. Giữ màu sắc, kích thước và trạng thái nhất quán với giao diện hiện có.
+- Ưu tiên ghép các component có sẵn. Tránh viết lại nút, ô nhập, hộp thoại hay nhóm lựa chọn riêng cho từng màn hình khi đã có component tương ứng.
+- Kiểm tra nhãn truy cập, thao tác bàn phím, trạng thái focus, disabled, lỗi và hiển thị trên màn hình nhỏ. Chạy `npm run typecheck` sau khi sửa.
