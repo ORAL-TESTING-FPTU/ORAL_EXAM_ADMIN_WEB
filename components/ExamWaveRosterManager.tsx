@@ -30,14 +30,15 @@ const tabs = [
 const headers = { 'Content-Type': 'application/json' };
 const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'd').toLocaleLowerCase('vi');
 
-export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, onChanged }: {
+export default function ExamWaveRosterManager({ wave, initialTab = 'subjects', onClose, onOpenCatalog, onChanged }: {
+  initialTab?: RosterKind;
   wave: ExamWave;
   onClose: () => void;
   onOpenCatalog: (kind: ExamCatalogKind) => void;
   onChanged: () => Promise<void>;
 }) {
   const [roster, setRoster] = useState<Roster | null>(null);
-  const [active, setActive] = useState<RosterKind>('subjects');
+  const [active, setActive] = useState<RosterKind>(initialTab);
   const [selectedId, setSelectedId] = useState('');
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [managingSubjectId, setManagingSubjectId] = useState('');
@@ -450,7 +451,7 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
                         </div>
                         <div className="exam-roster-bulk-footer">
                           <button className="exam-roster-catalog-link" type="button" disabled={pending} onClick={() => onOpenCatalog('subjects')}>
-                            Quản lý môn thi<LuArrowRight aria-hidden="true" />
+                            Môn trong kỳ<LuArrowRight aria-hidden="true" />
                           </button>
                           <button className="button primary compact exam-roster-bulk-submit" disabled={pending || !selectedSubjectIds.length}><LuPlus aria-hidden="true" />{selectedSubjectIds.length ? `Thêm ${selectedSubjectIds.length} môn` : 'Thêm môn'}</button>
                         </div>
@@ -465,11 +466,11 @@ export default function ExamWaveRosterManager({ wave, onClose, onOpenCatalog, on
                       </form>
                     )
                   ) : (
-                    <p>{candidates.length ? `Tất cả ${label} hiện có đã được thêm.` : `Danh mục chưa có ${label}.`}</p>
+                    <p>{candidates.length ? `Tất cả ${label} hiện có đã được thêm.` : `${active === 'subjects' ? 'Kỳ này' : 'Danh mục'} chưa có ${label}.`}</p>
                   )}
-                  {active !== 'subjects' ? (
+                  {active !== 'subjects' || !options.length ? (
                     <button className="exam-roster-catalog-link" type="button" disabled={pending} onClick={() => onOpenCatalog(active)}>
-                      {options.length ? `Quản lý ${label}` : `Mở danh mục ${label}`}<LuArrowRight aria-hidden="true" />
+                      {active === 'subjects' ? 'Mở môn trong kỳ' : options.length ? `Quản lý ${label}` : `Mở danh mục ${label}`}<LuArrowRight aria-hidden="true" />
                     </button>
                   ) : null}
                   </>}

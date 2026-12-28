@@ -2,14 +2,14 @@
 
 import { useEffect } from 'react';
 import { LuCheck, LuLogOut } from 'react-icons/lu';
-import type { WorkspaceSidebarSection, WorkspaceTab } from './WorkspaceSidebar';
+import type { WorkspaceSidebarSection, NavigationTab } from './WorkspaceSidebar';
 
 type MobileNavProps = {
   open: boolean;
   sections: WorkspaceSidebarSection[];
-  activeTab: WorkspaceTab;
+  activeTab: NavigationTab;
   user: { fullName: string; role: string };
-  onNavigate: (tab: WorkspaceTab) => void;
+  onNavigate: (tab: NavigationTab) => void;
   onClose: () => void;
   onLogout: () => void;
 };

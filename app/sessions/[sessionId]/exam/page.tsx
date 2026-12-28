@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { LuArrowLeft, LuBookOpen, LuCalendarCheck2, LuCalendarDays, LuLayoutDashboard, LuRefreshCw, LuUserRoundPlus, LuUsers } from 'react-icons/lu';
 import ExamPackagePreview, { type ExamPackagePreviewData, type ImportedExamMetadata } from '@/components/ExamPackagePreview';
-import WorkspaceSidebar, { type WorkspaceSidebarSection, type WorkspaceTab } from '@/components/WorkspaceSidebar';
+import WorkspaceSidebar, { type WorkspaceSidebarSection } from '@/components/WorkspaceSidebar';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 type PackageResponse = { exam: ExamPackagePreviewData; importedExam: ImportedExamMetadata };
@@ -93,7 +93,7 @@ export default function ExamPackagePage() {
         activeTab="sessions"
         sections={navSections}
         user={user}
-        onNavigate={(tab: WorkspaceTab) => { if (tab === 'sessions') returnToSession(); else router.push(`/?tab=${tab}`); }}
+        onNavigate={(tab) => { if (tab === 'sessions') returnToSession(); else router.push(`/?tab=${tab}`); }}
         onLogout={() => void logout()}
       /> : null}
       <section className="workspace">

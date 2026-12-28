@@ -10,7 +10,7 @@ type ExamWaveBoardProps = {
   terms: ExamTerm[];
   sessions: BoardSession[];
   onCreate: (termId: string, waveId: string) => void;
-  onManage: () => void;
+  onManage: (termId?: string) => void;
 };
 
 export default function ExamWaveBoard({ terms, sessions, onCreate, onManage }: ExamWaveBoardProps) {
@@ -34,7 +34,7 @@ export default function ExamWaveBoard({ terms, sessions, onCreate, onManage }: E
         <div className="wave-board-empty">
           <LuCalendarRange aria-hidden="true" />
           <div><strong>Chưa có kỳ học nào</strong><span>Tạo kỳ SP / SU / FA để tổ chức ca thi theo đợt B3W, B5W, B10W.</span></div>
-          <button className="button primary compact" type="button" onClick={onManage}><LuPlus aria-hidden="true" />Tạo kỳ đầu tiên</button>
+          <button className="button primary compact" type="button" onClick={() => onManage()}><LuPlus aria-hidden="true" />Tạo kỳ đầu tiên</button>
         </div>
       </section>
     );
@@ -47,7 +47,7 @@ export default function ExamWaveBoard({ terms, sessions, onCreate, onManage }: E
           <h2>{active?.id === term.id ? 'Kỳ hiện tại' : 'Kỳ đang xem'} <span className="term-code-chip">{term.code}</span></h2>
           <p className="muted">{term.name} · {windowLabel(term.startsAt, term.endsAt)} · {term.sessionCount.toLocaleString('vi-VN')} ca thi</p>
         </div>
-        <button className="button secondary compact" type="button" onClick={onManage}><LuCalendarRange aria-hidden="true" />Quản lý kỳ & đợt</button>
+        <button className="button secondary compact" type="button" onClick={() => onManage(term.id)}><LuCalendarRange aria-hidden="true" />Quản lý đợt thi</button>
       </div>
       <div className="wave-board-terms" aria-label="Chọn kỳ học" ref={railRef}>
         {terms.map((item) => (
@@ -83,7 +83,7 @@ export default function ExamWaveBoard({ terms, sessions, onCreate, onManage }: E
         {!term.waves.length ? (
           <div className="wave-board-empty compact-empty">
             <div><strong>Kỳ này chưa có đợt thi</strong><span>Thêm đợt B3W, B5W, B10W hoặc đợt tùy chỉnh để bắt đầu xếp ca.</span></div>
-            <button className="button secondary compact" type="button" onClick={onManage}>Thêm đợt</button>
+            <button className="button secondary compact" type="button" onClick={() => onManage(term.id)}>Quản lý đợt thi</button>
           </div>
         ) : null}
       </div>

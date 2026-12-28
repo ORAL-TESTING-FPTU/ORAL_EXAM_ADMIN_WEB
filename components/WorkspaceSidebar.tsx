@@ -5,10 +5,12 @@ import { useEffect, useState } from 'react';
 import { LuChevronDown, LuLogOut } from 'react-icons/lu';
 import type { IconType } from 'react-icons';
 
-export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'exam-terms' | 'subjects' | 'rooms' | 'proctors' | 'students' | 'activity' | 'system-logs' | 'submissions' | 'recording-ops' | 'system-admin';
+export type WorkspaceTab = 'overview' | 'sessions' | 'create-session' | 'subjects' | 'rooms' | 'exam-terms' | 'proctors' | 'students' | 'activity' | 'system-logs' | 'submissions' | 'recording-ops' | 'system-admin';
+
+export type NavigationTab = WorkspaceTab | 'waves';
 
 export type WorkspaceSidebarItem = {
-  id: WorkspaceTab;
+  id: NavigationTab;
   label: string;
   icon: IconType;
 };
@@ -19,10 +21,10 @@ export type WorkspaceSidebarSection = {
 };
 
 type WorkspaceSidebarProps = {
-  activeTab: WorkspaceTab;
+  activeTab: NavigationTab;
   sections: WorkspaceSidebarSection[];
   user: { fullName: string; role: string };
-  onNavigate: (tab: WorkspaceTab) => void;
+  onNavigate: (tab: NavigationTab) => void;
   onLogout: () => void;
 };
 

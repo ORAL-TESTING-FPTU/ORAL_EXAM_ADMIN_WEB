@@ -1,0 +1,95 @@
+.directory, .config, .toolbar {
+  --accent: #176b5d;
+  --line: #e3ebe6;
+  --muted: #596f64;
+}
+
+.filters, .toolbar, .footer, .date, .cover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filters { margin: 18px 0; gap: 12px; flex-wrap: wrap; }
+.filters label { position: relative; flex: 0 1 340px; }
+.filters label svg { position: absolute; top: 11px; left: 12px; width: 16px; height: 16px; color: var(--muted); }
+.filters label input { width: 100%; height: 38px; padding-left: 36px; background: white; }
+.filters > div { width: 180px; }
+.filters > div button { height: 38px; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 14px; }
+.cards .card {
+  --season: #176b5d;
+  --tint: #e2f3ec;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 0;
+  text-align: left;
+  padding: 0;
+  overflow: hidden;
+  white-space: normal;
+  border-radius: 14px;
+  transition: box-shadow .16s, border-color .16s;
+}
+.cards .card[data-season="SU"] { --season: #885315; --tint: #fff1d8; }
+.cards .card[data-season="FA"] { --season: #425995; --tint: #e8edfb; }
+.cards .card:hover { border-color: var(--season); box-shadow: 0 5px 18px #243e3210; background: white; }
+.cover {
+  justify-content: space-between;
+  padding: 16px 18px;
+  min-height: 74px;
+  color: var(--season);
+  background-color: var(--tint);
+  background-image: repeating-linear-gradient(115deg, transparent 0 12px, #ffffff66 12px 14px);
+  background-size: 42% 100%;
+  background-position: right;
+  background-repeat: no-repeat;
+}
+.cover strong { font: 700 22px/1.2 'DM Sans', sans-serif; letter-spacing: -.04em; }
+.cover > span { padding: 4px 8px; border-radius: 20px; background: #fff; font-size: 10px; line-height: 1.3; }
+.cardTitle { font-size: 15px; line-height: 1.35; color: #213c32; margin: 15px 16px 5px; overflow-wrap: anywhere; }
+.date, .footer { font-weight: 500; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.date { margin: 0 18px 20px; }
+.footer { margin: auto 18px 0; padding: 14px 0; border-top: 1px solid var(--line); }
+.footer svg:last-child { margin-left: auto; color: var(--accent); width: 18px; height: 18px; }
+button.back { color: #176b5d; padding: 0; min-height: 32px; margin-bottom: 5px; }
+.tools, .settings { display: grid; gap: 12px; padding: 18px; }
+.toolbar { padding: 15px 18px; justify-content: space-between; flex-wrap: wrap; }
+.toolbar h2 { font: 750 16px Manrope, sans-serif; margin: 0; overflow-wrap: anywhere; }
+.toolbar > div { width: min(100%, 340px); }
+.tools small, .readonly { font-size: 12px; font-weight: 500; color: var(--muted); }
+.tools small { display: block; margin-top: 5px; }
+.settings { grid-template-columns: minmax(160px, 1fr) repeat(2, minmax(180px, .7fr)) auto; align-items: end; background: #f7faf8; }
+.settings label { display: grid; gap: 7px; font-size: 12px; font-weight: 600; min-width: 0; }
+.settings input { min-width: 0; width: 100%; height: 36px; }
+.tools { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.tools button { text-align: left; justify-content: start; white-space: normal; padding: 18px 14px; font-size: 13px; gap: 12px; }
+.tools button svg:first-child { width: 20px; height: 20px; color: var(--accent); }
+.tools button svg:last-child { margin-left: auto; }
+.config > :last-child { margin: 0 18px 18px; }
+
+@media (max-width: 1060px) {
+  .settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .settings { grid-template-columns: minmax(0, 1fr); }
+  .filters label, .filters > div { flex: 1 1 100%; min-width: 0; }
+  .toolbar button, .settings button, .settings input, .filters label input { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cards .card { transition: none; }
+}
+
+.links, .subjectDialog header, .subjectDialog footer, .subjectList label { display: flex; align-items: center; gap: 10px; }
+.links { flex-wrap: wrap; }
+.subjectDialog:global(.create-modal) { width: min(540px, 100%); padding: 20px; gap: 14px; overflow-y: auto; }
+.subjectDialog header { justify-content: space-between; }
+.subjectDialog h2 { margin: 0; font: 700 18px Manrope, sans-serif; }
+.subjectDialog p { margin: 0; font-size: 13px; color: #54685e; }
+.subjectDialog footer { justify-content: end; }
+.subjectList { height: min(310px, 40dvh); min-height: 96px; overflow: auto; border: 1px solid #e1e9e4; border-radius: 8px; }
+.subjectList label, .subjectList p { padding: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.subjectList label { cursor: pointer; border-bottom: 1px solid #edf2ef; }
+.subjectList label:hover, .subjectList label:has([data-state=checked]) { background: #edf6f2; }
+.subjectList strong { color: #176b5d; }

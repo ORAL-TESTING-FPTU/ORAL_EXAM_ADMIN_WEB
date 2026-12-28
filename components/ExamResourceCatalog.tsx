@@ -1,18 +1,20 @@
 'use client';
 
-import { Fragment, useEffect, useState, type FormEvent } from 'react';
+import { type ReactNode, useEffect, useState, type FormEvent } from 'react';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Checkbox } from './ui/checkbox';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
+import { Table, type TableColumn } from './ui/table';
 import { Input } from './ui/input';
 import { RadioGroup, RadioGroupItem } from './ui/radio-group';
 import { LuBookOpen, LuBuilding2, LuCalendarDays, LuChevronLeft, LuChevronRight, LuPencil, LuPlus, LuTrash2, LuX } from 'react-icons/lu';
 import { calendarRequest } from './exam-calendar';
 
 export type ExamCatalogKind = 'subjects' | 'rooms';
-type CatalogItem = { id: string; code: string; name: string; isActive: boolean; createdAt: string; partGapDays?: number; partSchedule?: string; feMinutes?: number | null; peMinutes?: number | null; capacity?: number | null };
+type CatalogItem = CatalogResource & { isActive: boolean; createdAt: string };
+export type CatalogResource = { id: string; code: string; name: string; partGapDays?: number; partSchedule?: string; feMinutes?: number | null; peMinutes?: number | null; capacity?: number | null };
 type CatalogPage = { items: CatalogItem[]; total: number; pageSize: number };
 type Editor = { id?: string; code: string; name: string; capacity: string; hasFE: boolean; hasPE: boolean; partGapDays: string; partSchedule: string; feMinutes: string; peMinutes: string };
 const defaultPartGapDays = '1';
@@ -24,7 +26,7 @@ const createdAtLabel = (value: string) => {
   }).format(date);
 };
 
-function ExamPartSummary({ item }: { item: CatalogItem }) {
+function ExamPartSummary({ item }: { item: CatalogResource }) {
   const { feMinutes, peMinutes, partSchedule, partGapDays } = item;
   if (!feMinutes && !peMinutes) return <span className="exam-catalog-schedule-note">Theo ca</span>;
 
@@ -34,7 +36,7 @@ function ExamPartSummary({ item }: { item: CatalogItem }) {
         {feMinutes ? <span><Badge>FE</Badge>{feMinutes} phút</span> : null}
         {peMinutes ? <span><Badge className="exam-catalog-pe">PE</Badge>{peMinutes} phút</span> : null}
       </div>
-      {feMinutes && peMinutes ? (
+      {feMinutes && peMinutes && ('createdAt' in item || partSchedule || partGapDays != null) ? (
         <span className="exam-catalog-schedule-note">
           <LuCalendarDays aria-hidden="true" />
           {partSchedule === 'PE_THEN_FE' ? 'Cùng ngày, PE trước FE' : `Cách nhau ít nhất ${partGapDays ?? defaultPartGapDays} ngày`}
@@ -44,7 +46,18 @@ function ExamPartSummary({ item }: { item: CatalogItem }) {
   );
 }
 
-export default function ExamResourceCatalog({ kind }: { kind: ExamCatalogKind }) {
+export function resourceColumns(isRoom: boolean): TableColumn<CatalogResource>[] {
+  return [
+    { label: 'Mã', render: item => item.code },
+    { label: 'Tên', render: item => item.name },
+    { label: isRoom ? 'Sức chứa' : 'Phần thi · Thời lượng', render: item => {
+      if (!isRoom) return <ExamPartSummary item={item} />;
+      return item.capacity == null ? '—' : item.capacity.toLocaleString('vi-VN') + ' chỗ';
+    } },
+  ];
+}
+
+export default function ExamResourceCatalog({ kind, scope }: { kind: ExamCatalogKind; scope: ReactNode }) {
   const isRoom = kind === 'rooms';
   const label = isRoom ? 'phòng thi' : 'môn thi';
   const route = `/api/v1/${kind}`;
@@ -138,14 +151,28 @@ export default function ExamResourceCatalog({ kind }: { kind: ExamCatalogKind })
     setFilter(query.trim());
   }
 
+  const columns: TableColumn<CatalogItem>[] = [
+    ...resourceColumns(isRoom),
+    { label: 'Ngày tạo', render: item => <time className="exam-catalog-created" dateTime={item.createdAt}>{createdAtLabel(item.createdAt)}</time> },
+    { label: 'Trạng thái', render: item => (
+      <span className={`exam-catalog-status ${item.isActive ? 'is-active' : 'is-inactive'}`}>
+        {item.isActive ? 'Hoạt động' : 'Không hoạt động'}
+      </span>
+    ) },
+    { label: 'Thao tác', render: item => (
+      <div className="exam-catalog-actions">
+        <Button variant="ghost" size="icon" className="exam-catalog-icon-action" title={`Sửa ${item.code}`} aria-label={`Sửa ${item.code}`} disabled={pending} onClick={() => openEditor(item)}><LuPencil /></Button>
+        <Button variant="ghost" size="icon" className="exam-catalog-icon-action is-danger" title={`Xóa ${item.code}`} aria-label={`Xóa ${item.code}`} disabled={pending}
+          onClick={() => { setEditor(null); setError(''); setNotice(''); setConfirmation(item); }}><LuTrash2 /></Button>
+      </div>
+    ) },
+  ];
+
   return (
     <>
-      <section className="page-heading exam-organization-heading">
-        <div className="exam-catalog-page-title"><p className="eyebrow">DANH MỤC TỔ CHỨC THI</p><h1>{isRoom ? 'Phòng thi' : 'Môn thi'}</h1><p className="muted">{isRoom ? 'Quản lý phòng và sức chứa để đăng ký vào từng đợt thi.' : 'Quản lý các môn học có thể mở trong từng đợt thi.'}</p></div>
-      </section>
-      <section className="panel exam-catalog" aria-labelledby="exam-catalog-heading">
+      <section className="exam-catalog" aria-label={`Danh mục ${label}`}>
         <header className="exam-catalog-toolbar">
-          <div><h2 id="exam-catalog-heading">{isRoom ? 'Danh mục phòng thi' : 'Danh mục môn thi'}</h2><p>{isRoom ? 'Danh sách phòng có thể đăng ký vào các đợt thi.' : 'Danh sách môn có thể mở trong các đợt thi.'}</p></div>
+          {scope}
           <form className="exam-catalog-search" role="search" onSubmit={search}>
             <Input aria-label={`Tìm ${label}`} type="search" placeholder="Tìm theo mã hoặc tên" maxLength={160} value={query}
               disabled={pending} onChange={(event) => setQuery(event.target.value)} />
@@ -171,43 +198,17 @@ export default function ExamResourceCatalog({ kind }: { kind: ExamCatalogKind })
           </div>
         ) : (
           <>
-            <div className="exam-catalog-table-wrap">
-              <table className="exam-catalog-table">
-                <thead><tr><th scope="col">Mã</th><th scope="col">Tên</th><th scope="col">{isRoom ? 'Sức chứa' : 'Phần thi · Thời lượng'}</th><th scope="col">Ngày tạo</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
-                <tbody>
-                  {data.items.map((item) => (
-                    <Fragment key={item.id}>
-                      <tr>
-                        <td><strong className="exam-catalog-code">{item.code}</strong></td>
-                        <td>{item.name}</td>
-                        <td>{isRoom ? item.capacity?.toLocaleString('vi-VN') ?? '—' : <ExamPartSummary item={item} />}</td>
-                        <td><time className="exam-catalog-created" dateTime={item.createdAt}>{createdAtLabel(item.createdAt)}</time></td>
-                        <td><span className={`exam-catalog-status${item.isActive ? ' is-active' : ' is-inactive'}`}>{item.isActive ? 'Hoạt động' : 'Không hoạt động'}</span></td>
-                        <td><div className="exam-catalog-actions">
-                          <Button variant="ghost" size="icon" className="exam-catalog-icon-action" type="button" title={`Sửa ${item.code}`} aria-label={`Sửa ${item.code}`} disabled={pending} onClick={() => openEditor(item)}><LuPencil aria-hidden="true" /></Button>
-                          <Button variant="ghost" size="icon" className="exam-catalog-icon-action is-danger" type="button" title={`Xóa ${item.code}`} aria-label={`Xóa ${item.code}`} disabled={pending} onClick={() => {
-                            setEditor(null); setError(''); setNotice(''); setConfirmation(item);
-                          }}><LuTrash2 aria-hidden="true" /></Button>
-                        </div></td>
-                      </tr>
-                      {confirmation?.id === item.id ? (
-                        <tr><td colSpan={6}>
-                          <div className="confirm-strip">
-                            <span>Xóa <strong>{item.code} · {item.name}</strong> khỏi danh mục?</span>
-                            <div>
-                              <Button variant="secondary" size="sm" type="button" disabled={pending} onClick={() => { setConfirmation(null); setError(''); }}>Hủy</Button>
-                              <Button variant="destructive" size="sm" type="button" disabled={pending}
-                                onClick={() => void mutate({ method: 'DELETE' }, `Đã xóa ${item.code}.`, item.id)}>{pending ? 'Đang xóa…' : 'Xóa khỏi danh mục'}</Button>
-                            </div>
-                          </div>
-                          {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-                        </td></tr>
-                      ) : null}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table label={label} items={data.items} columns={columns} detail={item => confirmation?.id === item.id && <>
+                <div className="confirm-strip">
+                  <span>Xóa <strong>{item.code} · {item.name}</strong> khỏi danh mục?</span>
+                  <div>
+                    <Button variant="secondary" size="sm" type="button" disabled={pending} onClick={() => { setConfirmation(null); setError(''); }}>Hủy</Button>
+                    <Button variant="destructive" size="sm" type="button" disabled={pending}
+                      onClick={() => void mutate({ method: 'DELETE' }, `Đã xóa ${item.code}.`, item.id)}>{pending ? 'Đang xóa…' : 'Xóa khỏi danh mục'}</Button>
+                  </div>
+                </div>
+                {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
+            </>} />
             <footer className="exam-catalog-footer">
               <span>{data.total.toLocaleString('vi-VN')} {label}</span>
               {pages > 1 ? <div className="exam-catalog-actions">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { LuCheck, LuChevronDown, LuSearch } from 'react-icons/lu';
 
@@ -78,16 +78,31 @@ export default function DropdownSelect({
     else listRef.current?.focus();
   }, [disabled, open, searchable]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || !portal) return;
     const positionPopover = () => {
       const trigger = triggerRef.current;
-      if (!trigger) return;
+      const popover = popoverRef.current;
+      const list = listRef.current;
+      if (!trigger || !popover || !list) return;
       const rect = trigger.getBoundingClientRect();
-      const estimatedHeight = Math.min(searchable ? 360 : 155, window.innerHeight - 16);
-      const placeAbove = window.innerHeight - rect.bottom < estimatedHeight + 12 && rect.top > window.innerHeight - rect.bottom;
-      const top = placeAbove ? Math.max(8, rect.top - estimatedHeight - 6) : Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + 6);
-      setPopoverStyle({ position: 'fixed', top, left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)), width: rect.width, maxHeight: `min(360px, ${Math.max(120, window.innerHeight - top - 8)}px)`, zIndex: 1000 });
+      const gap = 6;
+      const margin = 8;
+      const above = rect.top - gap - margin;
+      const below = window.innerHeight - rect.bottom - gap - margin;
+      const listLimit = parseFloat(getComputedStyle(list).maxHeight) || list.scrollHeight;
+      const height = popover.offsetHeight - list.offsetHeight + Math.min(listLimit, list.scrollHeight);
+      const placeAbove = below < height && above > below;
+      const width = Math.min(rect.width, window.innerWidth - margin * 2);
+      setPopoverStyle({
+        position: 'fixed',
+        top: placeAbove ? 'auto' : rect.bottom + gap,
+        bottom: placeAbove ? window.innerHeight - rect.top + gap : 'auto',
+        left: Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin)),
+        width,
+        maxHeight: placeAbove ? above : below,
+        zIndex: 1000,
+      });
     };
     positionPopover();
     window.addEventListener('resize', positionPopover);
@@ -96,7 +111,7 @@ export default function DropdownSelect({
       window.removeEventListener('resize', positionPopover);
       window.removeEventListener('scroll', positionPopover, true);
     };
-  }, [open, portal, searchable]);
+  }, [open, portal, searchable, options.length]);
 
   useEffect(() => {
     if (!open) return;

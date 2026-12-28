@@ -35,7 +35,7 @@ export default function SessionsEmptyState({ canOperate, busy = false, onCreate,
         <div className="session-empty-actions">
           {canOperate ? <>
             <button className="button primary" type="button" onClick={onCreate}><LuPlus aria-hidden="true" />Tạo phiên thi</button>
-            <button className="button secondary" type="button" onClick={onManageTerms}><LuCalendarRange aria-hidden="true" />Kỳ thi & đợt thi</button>
+            <button className="button secondary" type="button" onClick={onManageTerms}><LuCalendarRange aria-hidden="true" />Kỳ thi</button>
           </> : <button className="button secondary" type="button" disabled={busy} onClick={onRefresh}><LuRefreshCw aria-hidden="true" />Làm mới danh sách</button>}
         </div>
       </div>

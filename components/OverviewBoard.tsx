@@ -25,7 +25,7 @@ type OverviewBoardProps = {
   isProctor: boolean;
   onOpenSession: (sessionId: string, nextTab?: 'config' | 'students' | 'proctors' | 'progress' | 'logs') => void;
   onCreateSession: () => void;
-  onManageTerms: () => void;
+  onManageTerms: (termId?: string) => void;
   onCreateInWave: (termId: string, waveId: string) => void;
   onViewSessions: () => void;
 };

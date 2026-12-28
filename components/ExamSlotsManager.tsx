@@ -99,7 +99,8 @@ export default function ExamSlotsManager({ wave, onClose }: { wave: ExamWave; on
     setNotice('');
     setConfirmation('');
     setProctorSlotId('');
-    const date = slots?.at(-1)?.examDate ?? minDate;
+    const lastDate = slots?.at(-1)?.examDate;
+    const date = lastDate && lastDate >= minDate && lastDate <= maxDate ? lastDate : minDate;
     setEditor(slot
       ? { id: slot.id, date: slot.examDate, slotNo: String(slot.slotNo), start: timeFormat.format(new Date(slot.startsAt)), end: timeFormat.format(new Date(slot.endsAt)) }
       : { date, slotNo: nextSlotNo(slots ?? [], date), start: '09:00', end: '11:00' });
