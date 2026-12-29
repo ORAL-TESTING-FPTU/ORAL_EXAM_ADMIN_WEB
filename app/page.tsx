@@ -353,6 +353,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       EXAM_SESSION_NOT_OPEN: 'Ca thi chưa được hội đồng mở.',
       EXAM_SESSION_INVALID_SCHEDULE: 'Lịch ca thi không hợp lệ; liên hệ hội đồng điều chỉnh.',
       STUDENT_HAS_OVERLAPPING_SESSION: 'Sinh viên đã được gán vào ca khác bị trùng giờ.',
+      ATTENDANCE_CHANGED: 'Điểm danh đã thay đổi. Hãy làm mới danh sách và kiểm tra lại.',
+      ATTENDANCE_CANNOT_CHANGE_AFTER_START: 'Không thể sửa điểm danh khi lượt thi đã bắt đầu hoặc đã kết thúc.',
       SESSION_CHANGED: 'Trạng thái ca thi vừa thay đổi. Hãy làm mới dữ liệu.',
       SESSION_NOT_IN_PROGRESS: 'Ca thi hiện không còn diễn ra.',
       CANDIDATE_NOT_FOUND: 'Không tìm thấy thí sinh trong ca thi.',
@@ -1285,7 +1287,10 @@ export default function AdminDashboard() {
     if (!selected || !canEditAttendance) return;
     const label = attendanceStatus === 'PRESENT' ? 'Có mặt' : 'Vắng mặt';
     await perform(() => request(`/api/v1/exam-sessions/${selected.id}/candidates/${candidateId}/attendance`, {
-      method: 'PATCH', body: JSON.stringify({ attendanceStatus }),
+      method: 'PATCH', body: JSON.stringify({
+        attendanceStatus,
+        expectedAttendanceStatus: selected.candidates.find(candidate => candidate.id === candidateId)?.attendanceStatus ?? 'PENDING',
+      }),
     }), `Đã ghi nhận: ${label}.`);
   }
 
@@ -1510,8 +1515,12 @@ export default function AdminDashboard() {
                     <div className="exam-import-copy"><strong><i aria-hidden="true" />{selectedUsesExamBank ? 'Kho đề của môn' : selected.examRevisionNo ? 'Đề đã nạp thành công' : 'Chưa nạp đề'}</strong>{selectedUsesExamBank && ['DRAFT', 'SCHEDULED'].includes(selected.status)
                       ? <span>Phiên tự lấy đề từ kho của môn trong đợt khi mở ca.</span>
                       : selected.examRevisionNo ? <span>{selected.formSourceId} · Phiên bản {selected.examRevisionNo}</span>
-                      : <span>Nhập mã nguồn đề rồi lưu để bắt đầu nạp.</span>}</div>
+                      : selectedUsesExamBank ? <span>Đối chiếu đề theo ca tại Kho đề của môn {selected.subjectCode ?? selected.subject} trong đợt {selected.wave?.code}.</span>
+                      : ['DRAFT', 'SCHEDULED'].includes(selected.status) ? <span>Nhập mã nguồn đề rồi lưu để bắt đầu nạp.</span>
+                      : <span>Không có thông tin phiên bản đề của ca này.</span>}</div>
                     <div className="exam-import-actions">
+                      {selectedUsesExamBank && selected.termId && selected.waveId && !selected.examRevisionNo &&
+                        <Button type="button" variant="secondary" onClick={() => openTerm(selected.termId!, 'waves', selected.waveId!)}>Mở cấu hình đợt</Button>}
                       {selected.examRevisionNo ? <Link className="button secondary" href={`/sessions/${selected.id}/exam`}>Xem đề đã nạp</Link> : null}
                       {!selectedUsesExamBank && ['DRAFT', 'SCHEDULED'].includes(selected.status) ? <button className="button secondary" type="button" disabled={busy || !selected.formSourceId} title={!selected.formSourceId ? 'Nhập và lưu mã nguồn đề trước khi tải' : 'Tải và ghim đề từ kho'} onClick={() => void importExamPackage()}>{importingExam ? 'Đang tải đề…' : selected.examRevisionNo ? 'Tải bản duyệt mới' : 'Tải đề từ kho'}</button> : null}
                     </div>

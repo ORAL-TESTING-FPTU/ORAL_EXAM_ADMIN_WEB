@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { FocusScope } from '@radix-ui/react-focus-scope';
 import { LuCheck, LuClipboardList, LuCopy, LuDownload, LuHeadphones, LuMic, LuMinus, LuPenLine, LuRefreshCw, LuSearch, LuX } from 'react-icons/lu';
 import DropdownSelect from '@/components/DropdownSelect';
+import styles from './SubmissionLibrary.module.css';
 import DataTable from '@/components/DataTable';
 import CandidateAttemptMonitor from '@/components/CandidateAttemptMonitor';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +17,11 @@ const PAGE_SIZES = [10, 20, 50];
 const submissionLabels: Record<string, string> = {
   OPEN: 'Đang làm', FINALIZING: 'Đang hoàn tất', RECEIPTED: 'Đã nộp', LOCKED: 'Đã khóa',
 };
+function submissionLabel(status: string, receiptId?: string | null) {
+  if (receiptId) return status === 'LOCKED' ? 'Đã nộp · Đã khóa' : 'Đã nộp';
+  if (status === 'LOCKED') return 'Đã khóa · Chưa có biên nhận';
+  return submissionLabels[status] ?? status;
+}
 const recordingLabels: Record<string, string> = {
   DECLARED: 'Chờ tải lên', UPLOADED: 'Đã tải lên · chờ xác minh', VERIFIED: 'Đã xác minh',
   HASH_MISMATCH: 'Sai mã kiểm tra', VERIFICATION_FAILED: 'Xác minh thất bại', MISSING: 'Thiếu bản ghi', EXPIRED: 'Hết hạn',
@@ -141,26 +147,21 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
   useEffect(() => {
     if (candidateView) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ limit: '100', offset: '0' });
+    const params = new URLSearchParams({
+      library: 'true', limit: String(pageSize), offset: String((page - 1) * pageSize),
+    });
     if (search) params.set('search', search);
     if (submissionStatus) params.set('status', submissionStatus);
     if (sessionId) params.set('sessionId', sessionId);
     setLoading(true);
     setError('');
-    async function loadSubmitted() {
-      const all: SubmissionRow[] = [];
-      let offset = 0;
-      while (true) {
-        params.set('offset', String(offset));
-        const result = await apiRequest<{ submissions: SubmissionRow[]; total: number }>(`/api/v1/submissions?${params}`, { signal: controller.signal });
-        all.push(...result.submissions);
-        offset += result.submissions.length;
-        if (!result.submissions.length || offset >= result.total) break;
-      }
-      return all.filter((row) => row.submissionStatus === 'FINALIZING' || Boolean(row.receiptId));
-    }
-    void loadSubmitted()
-      .then((result) => { setRows(result.slice((page - 1) * pageSize, page * pageSize)); setTotal(result.length); })
+    void apiRequest<{ submissions: SubmissionRow[]; total: number }>(`/api/v1/submissions?${params}`, { signal: controller.signal })
+      .then(({ submissions, total }) => {
+        if (controller.signal.aborted) return;
+        setTotal(total);
+        setRows(submissions);
+        if (page > 1 && !submissions.length) setPage(Math.max(1, Math.ceil(total / pageSize)));
+      })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Không tải được danh sách bài làm.'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -269,7 +270,7 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
       <div className="activity-total"><strong>{total.toLocaleString('vi-VN')}</strong><span>bài làm</span></div>
     </section>
     {error ? <div className="activity-error" role="alert">{error}</div> : null}
-    <section className="panel submission-library-panel" aria-label="Danh sách bài làm">
+    <section className={`panel submission-library-panel ${styles.library}`} aria-label="Danh sách bài làm">
       <section className="activity-toolbar submission-toolbar" aria-label="Lọc bài làm">
         <label className="activity-search"><LuSearch aria-hidden="true" /><input value={searchInput} onChange={(event) => { setSearchInput(event.target.value); setPage(1); }} placeholder="Tìm sinh viên, MSSV hoặc ca thi" aria-label="Tìm bài làm" /></label>
         <DropdownSelect portal ariaLabel="Lọc trạng thái nộp" value={submissionStatus} onChange={(value) => { setSubmissionStatus(value); setPage(1); }} options={[{ value: '', label: 'Tất cả trạng thái nộp' }, ...Object.entries(submissionLabels).filter(([value]) => value !== 'OPEN').map(([value, label]) => ({ value, label }))]} placeholder="Tất cả trạng thái nộp" />
@@ -282,7 +283,7 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
             <td><div className="submission-student"><span className="avatar submission-card-avatar" aria-hidden="true">{initials(row.fullName)}</span><strong>{row.fullName}</strong><span>{row.studentUsername ?? row.candidateRef}{row.studentUsername && row.studentUsername !== row.candidateRef ? ` · ${row.candidateRef}` : ''}</span></div></td>
             <td data-label="Ca thi / mã đề"><div className="submission-session"><strong>{row.sessionCode} · {row.sessionName}</strong><span>{row.sessionSubject}{row.examCode ? ` · ${row.examCode}` : ''}</span></div></td>
             <td data-label="Đã trả lời"><span className="submission-answer-count">{row.answeredCount} câu <small>({row.writtenCount} viết · {row.audioCount} nói)</small></span></td>
-            <td><span className={`submission-state ${row.submissionStatus.toLowerCase()}`}>{submissionLabels[row.submissionStatus] ?? row.submissionStatus}</span></td>
+            <td data-label="Trạng thái"><span className={`submission-state ${row.submissionStatus.toLowerCase()}`}>{submissionLabel(row.submissionStatus, row.receiptId)}</span></td>
              <td><button className="button secondary submission-open" type="button" onClick={() => setSelectedId(row.id)}><LuClipboardList aria-hidden="true" />Xem bài làm</button></td>
           </tr>)}
         </tbody></DataTable>
@@ -301,7 +302,7 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
             <div><h2>{detail?.submission.candidate.fullName ?? candidateView?.name ?? (detailLoading ? 'Đang tải bài làm…' : 'Bài làm')}</h2>{detail ? <p>{detail.submission.candidate.studentUsername ?? detail.submission.candidate.candidateRef} · {detail.submission.session.code} · {detail.submission.session.name}</p> : null}</div>
           </div>
           <div className="submission-drawer-side">
-            {detail ? <Badge variant={detail.submission.receiptId ? 'default' : 'secondary'}>{detail.submission.receiptId ? 'Đã nộp' : submissionLabels[detail.submission.status] ?? detail.submission.status}</Badge> : null}
+            {detail ? <Badge variant={detail.submission.receiptId ? 'default' : 'secondary'}>{submissionLabel(detail.submission.status, detail.submission.receiptId)}</Badge> : null}
             <Button variant="ghost" size="icon" type="button" aria-label="Đóng chi tiết" onClick={closeDetail}><LuX aria-hidden="true" /></Button>
           </div>
         </header>
