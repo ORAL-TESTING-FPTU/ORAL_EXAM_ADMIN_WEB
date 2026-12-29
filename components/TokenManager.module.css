@@ -1,0 +1,25 @@
+.page, .dialog, .dialog form { display:grid; gap:16px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.page { width:100%; align-content:start; color:#20372f; }
+.heading { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+.heading h1 { margin:0; font-size:24px; line-height:1.25; letter-spacing:-.7px; }
+.page p, .dialog p { margin:4px 0 0; font-size:13px; line-height:1.55; color:#556d64; }
+.panel { min-width:0; background:white; border:1px solid #dae6df; border-radius:12px; overflow:hidden; box-shadow:0 2px 5px #1b493707; }
+.empty, .notice { display:flex; gap:14px; align-items:center; padding:22px 24px; font-size:15px; }
+.empty span { display:grid; place-items:center; flex:none; width:46px; height:46px; border-radius:14px; color:#126d5d; background:#e7f5ef; font-size:22px; }
+.panel table { min-width:790px; }
+@media(max-width:760px) {
+
+  .heading h1 { font-size:21px; }
+  .empty { padding:20px 16px; align-items:flex-start; }
+}
+.actions, .dialog label { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.actions { justify-content:flex-end; }
+.dialog { width:min(480px,94vw); padding:24px; overflow-wrap:anywhere; }
+.dialog :is(h2,p) { margin:0; }
+.dialog [role=radiogroup] { display:flex; gap:14px; flex-wrap:wrap; }
+.dialog [role=alert], .panel [role=alert] { color:#b91c1c; }
+
+.token { display:flex; align-items:center; gap:4px; flex-wrap:wrap; color:#52695e; font-weight:400; }
+.token input { flex:1; min-width:0; }
+.token button { width:30px; height:30px; padding:0; color:#166557; }
+.token small:not(:empty) { flex-basis:100%; font-size:11px; }
