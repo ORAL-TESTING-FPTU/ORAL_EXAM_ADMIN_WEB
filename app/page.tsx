@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {
   LuArrowRight,
   LuArrowLeft,
-  LuActivity,
+  LuActivity, LuKeyRound,
   LuBookOpen,
   LuCalendarCheck2,
   LuCalendarClock,
@@ -61,6 +61,7 @@ import SubmissionLibrary from '@/components/SubmissionLibrary';
 import SubmissionDrawer from '@/components/SubmissionDrawer';
 import RecordingOperations from '@/components/RecordingOperations';
 import SystemAuditLog from '@/components/SystemAuditLog';
+import TokenManager from '@/components/TokenManager';
 import SystemAdminConsole from '@/components/SystemAdminConsole';
 import LockCandidateModal from '@/components/LockCandidateModal';
 import OverviewBoard from '@/components/OverviewBoard';
@@ -624,7 +625,7 @@ export default function AdminDashboard() {
     } else if (tab === 'create-session') {
       setActiveTab('sessions');
       setCreateOpen(true);
-    } else if (tab && ['overview', 'sessions', 'exam-terms', 'proctors', 'students', 'activity', 'system-logs', 'submissions', 'recording-ops'].includes(tab)) {
+    } else if (tab && ['overview', 'sessions', 'exam-terms', 'proctors', 'students', 'activity', 'api-tokens', 'system-logs', 'submissions', 'recording-ops'].includes(tab)) {
       setActiveTab(tab as WorkspaceTab);
     }
   }, []);
@@ -1368,6 +1369,7 @@ export default function AdminDashboard() {
     'system-logs': { label: 'Nhật ký hệ thống', description: 'Thao tác quản trị và sự kiện hệ thống, tách biệt với nhật ký sinh viên.' },
     submissions: { label: 'Bài làm', description: 'Tra cứu câu trả lời và kết quả chấm của thí sinh.' },
     'recording-ops': { label: 'Vận hành audio', description: 'Theo dõi và xử lý queue xác minh bản ghi.' },
+    'api-tokens': { label: 'Quản lý token API', description: 'Quản lý quyền truy cập của hệ thống tích hợp.' },
     'system-admin': { label: 'Quản trị hệ thống', description: 'Sức khỏe dịch vụ, lưu trữ MinIO và tra cứu CSDL.' },
   };
   const normalizedStaffSearch = staffSearch.trim().toLocaleLowerCase('vi');
@@ -1390,6 +1392,7 @@ export default function AdminDashboard() {
       ...(hasPermission(user.role, 'manageAccounts') ? [{ label: 'QUẢN TRỊ HỆ THỐNG', items: [
         { id: 'students' as const, label: 'Tài khoản sinh viên', icon: LuUsers },
         { id: 'proctors' as const, label: 'Tài khoản nhân sự', icon: LuUserRoundPlus },
+        { id: 'api-tokens' as const, label: 'Quản lý token API', icon: LuKeyRound },
         { id: 'system-admin' as const, label: 'Sức khỏe hệ thống', icon: LuActivity },
         { id: 'system-logs' as const, label: 'Nhật ký hệ thống', icon: LuScrollText },
       ] }] : []),
@@ -1426,7 +1429,7 @@ export default function AdminDashboard() {
   const workspaceLabel = view === 'waves' && workspace?.waves.some(wave => wave.id === route?.waveId)
     ? 'Cấu hình đợt thi'
     : view ? termViews[view] : activeTabMeta.label;
-  const activeGroup = createOpen ? 'Hội đồng' : activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : ['students', 'proctors', 'system-admin', 'system-logs'].includes(activeTab) ? 'Quản trị hệ thống' : 'Quản trị';
+  const activeGroup = createOpen ? 'Hội đồng' : activeTab === 'overview' || activeTab === 'sessions' ? 'Điều hành' : ['students', 'proctors', 'system-admin', 'api-tokens', 'system-logs'].includes(activeTab) ? 'Quản trị hệ thống' : 'Quản trị';
 
   return (
     <main className={view === 'overview' ? 'app-shell semester-overview' : 'app-shell'}>
@@ -1776,6 +1779,7 @@ export default function AdminDashboard() {
 
           {activeTab === 'recording-ops' && hasPermission(user.role, 'operateRecordings') ? <RecordingOperations /> : null}
 
+          {activeTab === 'api-tokens' && user.role === 'ADMIN' ? <TokenManager api={request} /> : null}
           {activeTab === 'system-admin' && hasPermission(user.role, 'viewSystemHealth') ? <SystemAdminConsole /> : null}
 
           {activeTab === 'proctors' && hasPermission(user.role, 'manageAccounts') ? (
