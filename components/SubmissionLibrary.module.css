@@ -1,0 +1,17 @@
+@media (max-width: 1100px) {
+  .library:global(.submission-library-panel) {
+    min-width: 0;
+    max-width: 100%;
+    margin-inline: 0;
+  }
+  .library:global(.submission-library-panel) :global(.submission-table) td:first-child {
+    padding-right: 0;
+  }
+  .library:global(.submission-library-panel) :global(.submission-table) td:nth-child(4) {
+    position: static;
+    padding: 5px 0;
+  }
+  .library:global(.submission-library-panel) :global(.submission-table) td:nth-child(4)::before {
+    content: attr(data-label);
+  }
+}
