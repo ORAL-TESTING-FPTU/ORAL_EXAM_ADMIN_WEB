@@ -1686,12 +1686,8 @@ export default function AdminDashboard() {
           ) : null}
 
           {(activeTab === 'subjects' || activeTab === 'rooms') && canOperateExams(user.role) && <>
-            <section className="page-heading exam-organization-heading">
-              <div><p className="eyebrow">Danh mục tổ chức thi</p><h1>{activeTabMeta.label}</h1><p className="muted">{activeTabMeta.description}</p></div>
-            </section>
-            <section className="panel term-board">
-              <ExamResourceCatalog key={activeTab} kind={activeTab} scope={<h2>Danh mục {activeTab === 'rooms' ? 'phòng thi' : 'môn thi'}</h2>} />
-            </section>
+            <ExamResourceCatalog key={activeTab} kind={activeTab} pageTitle={activeTabMeta.label}
+              scope={<h2>Danh mục {activeTab === 'rooms' ? 'phòng thi' : 'môn thi'}</h2>} />
           </>}
 
           {activeTab === 'exam-terms' && canOperateExams(user.role) ? (

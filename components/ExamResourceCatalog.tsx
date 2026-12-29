@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useEffect, useState, type FormEvent } from 'react';
+import { type ReactNode, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Checkbox } from './ui/checkbox';
@@ -57,7 +57,7 @@ export function resourceColumns(isRoom: boolean): TableColumn<CatalogResource>[]
   ];
 }
 
-export default function ExamResourceCatalog({ kind, scope }: { kind: ExamCatalogKind; scope: ReactNode }) {
+export default function ExamResourceCatalog({ kind, scope, pageTitle }: { kind: ExamCatalogKind; scope: ReactNode; pageTitle?: string }) {
   const isRoom = kind === 'rooms';
   const label = isRoom ? 'phòng thi' : 'môn thi';
   const route = `/api/v1/${kind}`;
@@ -71,6 +71,8 @@ export default function ExamResourceCatalog({ kind, scope }: { kind: ExamCatalog
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [toolbarStuck, setToolbarStuck] = useState(false);
+  const toolbarRef = useRef<HTMLElement | null>(null);
   const request = `${route}?page=${page}&q=${encodeURIComponent(filter)}`;
   const requestKey = `${request}:${version}`;
   const current = result?.key === requestKey ? result : null;
@@ -90,6 +92,26 @@ export default function ExamResourceCatalog({ kind, scope }: { kind: ExamCatalog
     });
     return () => controller.abort();
   }, [request, requestKey, page]);
+
+  useEffect(() => {
+    const updateStickyState = () => {
+      const toolbar = toolbarRef.current;
+      const topbar = document.querySelector('.topbar');
+      const stuck = window.matchMedia('(max-width: 760px)').matches
+        && toolbar !== null
+        && topbar !== null
+        && toolbar.getBoundingClientRect().top <= topbar.getBoundingClientRect().bottom + 1;
+      setToolbarStuck((current) => current === stuck ? current : stuck);
+    };
+
+    window.addEventListener('scroll', updateStickyState, { passive: true });
+    window.addEventListener('resize', updateStickyState);
+    updateStickyState();
+    return () => {
+      window.removeEventListener('scroll', updateStickyState);
+      window.removeEventListener('resize', updateStickyState);
+    };
+  }, []);
 
   function openEditor(item?: CatalogItem) {
     setConfirmation(null);
@@ -170,18 +192,27 @@ export default function ExamResourceCatalog({ kind, scope }: { kind: ExamCatalog
 
   return (
     <>
-      <section className="exam-catalog" aria-label={`Danh mục ${label}`}>
-        <header className="exam-catalog-toolbar">
-          {scope}
+      {pageTitle ? <section className="page-heading exam-organization-heading">
+        <div><p className="eyebrow">Danh mục tổ chức thi</p><h1>{pageTitle}</h1></div>
+        <div className="heading-actions"><Button variant={editor ? 'secondary' : 'default'} type="button" disabled={pending} onClick={() => editor ? (setEditor(null), setError('')) : openEditor()}>
+          {editor ? <LuX aria-hidden="true" /> : <LuPlus aria-hidden="true" />}{editor ? 'Đóng biểu mẫu' : isRoom ? 'Thêm phòng' : 'Thêm môn'}
+        </Button></div>
+      </section> : null}
+      <section className={`exam-catalog${pageTitle ? ' panel term-board' : ''}`} aria-label={`Danh mục ${label}`}>
+        <header ref={toolbarRef} className={`exam-catalog-toolbar${toolbarStuck ? ' is-stuck' : ''}`}>
+          <div className="exam-catalog-heading">
+            {scope}
+            {data ? <span className="exam-catalog-toolbar-count">{data.total.toLocaleString('vi-VN')} {label}</span> : null}
+          </div>
           <form className="exam-catalog-search" role="search" onSubmit={search}>
             <Input aria-label={`Tìm ${label}`} type="search" placeholder="Tìm theo mã hoặc tên" maxLength={160} value={query}
               disabled={pending} onChange={(event) => setQuery(event.target.value)} />
           </form>
-          <div className="exam-catalog-toolbar-actions">
+          {!pageTitle ? <div className="exam-catalog-toolbar-actions">
             <Button variant={editor ? 'secondary' : 'default'} type="button" disabled={pending} onClick={() => editor ? (setEditor(null), setError('')) : openEditor()}>
               {editor ? <LuX aria-hidden="true" /> : <LuPlus aria-hidden="true" />}{editor ? 'Đóng biểu mẫu' : isRoom ? 'Thêm phòng' : 'Thêm môn'}
             </Button>
-          </div>
+          </div> : null}
         </header>
 
         {notice ? <div className="flash success" role="status">{notice}</div> : null}
@@ -209,14 +240,13 @@ export default function ExamResourceCatalog({ kind, scope }: { kind: ExamCatalog
                 </div>
                 {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
             </>} />
-            <footer className="exam-catalog-footer">
-              <span>{data.total.toLocaleString('vi-VN')} {label}</span>
-              {pages > 1 ? <div className="exam-catalog-actions">
+            {pages > 1 ? <footer className="exam-catalog-footer">
+              <div className="exam-catalog-actions">
                 <Button variant="secondary" size="sm" aria-label="Trang trước" type="button" disabled={pending || page === 1} onClick={() => { setConfirmation(null); setPage(page - 1); }}><LuChevronLeft aria-hidden="true" /></Button>
                 <span>{page} / {pages}</span>
                 <Button variant="secondary" size="sm" aria-label="Trang sau" type="button" disabled={pending || page >= pages} onClick={() => { setConfirmation(null); setPage(page + 1); }}><LuChevronRight aria-hidden="true" /></Button>
-              </div> : null}
-            </footer>
+              </div>
+            </footer> : null}
           </>
         )}
       </section>
