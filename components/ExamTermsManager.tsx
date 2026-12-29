@@ -11,18 +11,17 @@ import TermSubjects from './TermSubjects';
 import { TermDirectory, WaveList } from './TermWorkspace';
 import { termViews, type TermView } from './term-navigation';
 import styles from './TermWorkspace.module.css';
-import DropdownSelect from './DropdownSelect';
 import type { ExamCatalogKind } from './ExamResourceCatalog';
 import ExamSlotsManager from './ExamSlotsManager';
 import ExamWaveRosterManager from './ExamWaveRosterManager';
-import { type ExamTerm, type ExamWave, calendarRequest, defaultTermDates, SEASON_LABELS, waveState, WAVE_STATE_LABELS } from './exam-calendar';
+import { type ExamTerm, type ExamWave, calendarRequest, defaultTermDates, TERM_CODE_MAX_LENGTH, TERM_CODE_PATTERN, waveState, WAVE_STATE_LABELS } from './exam-calendar';
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
 const localInput = (iso: string) => {
   const date = new Date(iso);
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 };
-const dateInput = (iso: string) => localInput(iso).slice(0, 10);
+const dateInput = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
 const isoFromDate = (date: string, endOfDay = false) => new Date(`${date}T${endOfDay ? '23:59:00' : '00:00:00'}+07:00`).toISOString();
 const isoFromLocal = (value: string) => new Date(value).toISOString();
 const FIXED_WAVE_WEEKS: Record<string, number> = { B3W: 3, B5W: 5, B10W: 10 };
@@ -37,6 +36,7 @@ const defaultSeason = () => {
   const month = new Date().getMonth();
   return month <= 3 ? 'SP' : month <= 7 ? 'SU' : 'FA';
 };
+const defaultTermCode = () => defaultSeason() + String(new Date().getFullYear()).slice(-2);
 
 type ExamTermsManagerProps = {
   terms: ExamTerm[];
@@ -45,7 +45,7 @@ type ExamTermsManagerProps = {
   waveId?: string;
   onNavigate: (termId?: string, view?: TermView, waveId?: string) => void;
   onCatalog: (kind: ExamCatalogKind) => void;
-  onTermDeleted: (code: string) => void;
+  onTermArchived: (code: string) => void;
   sessionPanel: ReactNode;
   now: number;
   sessionBrowser: ReactNode;
@@ -53,14 +53,13 @@ type ExamTermsManagerProps = {
   onChanged: () => Promise<void>;
 };
 
-export default function ExamTermsManager({ terms, activeTerm, view, waveId, onNavigate, onCatalog, onTermDeleted, now, sessionPanel, sessionBrowser, busy, onChanged }: ExamTermsManagerProps) {
-  const [season, setSeason] = useState(defaultSeason);
-  const [year, setYear] = useState(new Date().getFullYear());
+export default function ExamTermsManager({ terms, activeTerm, view, waveId, onNavigate, onCatalog, onTermArchived, now, sessionPanel, sessionBrowser, busy, onChanged }: ExamTermsManagerProps) {
+  const [termCode, setTermCode] = useState(defaultTermCode);
   const [termName, setTermName] = useState('');
   const [termStart, setTermStart] = useState(() => defaultTermDates(defaultSeason(), new Date().getFullYear()).startsAt);
   const [termEnd, setTermEnd] = useState(() => defaultTermDates(defaultSeason(), new Date().getFullYear()).endsAt);
-  const [withWaves, setWithWaves] = useState(true);
   const [creatingTerm, setCreatingTerm] = useState(false);
+  const [closingTerm, setClosingTerm] = useState<ExamTerm | null>(null);
   const datesTouched = useRef(false);
   const selectedWave = activeTerm?.waves.find(wave => wave.id === waveId);
   const configuredWave = view === 'waves' ? selectedWave : undefined;
@@ -86,13 +85,6 @@ export default function ExamTermsManager({ terms, activeTerm, view, waveId, onNa
   const [closedWaveToast, setClosedWaveToast] = useState('');
   const closedWaveToastTimer = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (datesTouched.current) return;
-    const dates = defaultTermDates(season, year);
-    setTermStart(dates.startsAt);
-    setTermEnd(dates.endsAt);
-  }, [season, year]);
-
   useEffect(() => () => {
     if (closedWaveToastTimer.current !== null) window.clearTimeout(closedWaveToastTimer.current);
   }, []);
@@ -117,19 +109,30 @@ export default function ExamTermsManager({ terms, activeTerm, view, waveId, onNa
 
   async function createTerm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked) return;
+    if (locked || (termStart && termEnd && termStart > termEnd)) return;
     const ok = await run('create-term', () => calendarRequest('/api/v1/exam-terms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        season, year,
+        code: termCode,
         ...(termName.trim() ? { name: termName.trim() } : {}),
         startsAt: isoFromDate(termStart),
         endsAt: isoFromDate(termEnd, true),
-        withDefaultWaves: withWaves,
+        withDefaultWaves: false,
       }),
-    }), `Đã tạo kỳ ${season}${String(year).slice(2)}${withWaves ? ' với 3 đợt B3W / B5W / B10W' : ''}.`);
+    }), `Đã tạo kỳ ${termCode}.`);
     if (ok) { setTermName(''); datesTouched.current = false; setCreatingTerm(false); }
+  }
+
+  function changeTermCode(code: string) {
+    const upper = code.toUpperCase();
+    setTermCode(upper);
+    const standardCode = /^(SP|SU|FA)(\d{2})$/.exec(upper);
+    if (!datesTouched.current && standardCode) {
+      const dates = defaultTermDates(standardCode[1], 2000 + Number(standardCode[2]));
+      setTermStart(dates.startsAt);
+      setTermEnd(dates.endsAt);
+    }
   }
 
   function openTermEdit(term: ExamTerm) {
@@ -182,35 +185,45 @@ export default function ExamTermsManager({ terms, activeTerm, view, waveId, onNa
         {!activeTerm && <Button disabled={locked} aria-haspopup="dialog" onClick={() => { setError(''); setNotice(''); setCreatingTerm(true); }}>
           <LuPlus />Tạo kỳ thi
         </Button>}
-        {activeTerm && view === 'waves' && !configuredWave && <Button disabled={locked} aria-haspopup="dialog" onClick={() => openAddWave(activeTerm)}><LuPlus />Thêm đợt thi</Button>}
+        {activeTerm && view === 'waves' && !configuredWave && <Button disabled={locked || Boolean(activeTerm.closedAt || activeTerm.archivedAt)} aria-haspopup="dialog" onClick={() => openAddWave(activeTerm)}><LuPlus />Thêm đợt thi</Button>}
       </section>}
-      {creatingTerm && typeof document !== 'undefined' ? createPortal(
-        <div className="create-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !locked) setCreatingTerm(false); }} onKeyDown={(event) => { if (event.key === 'Escape' && !locked) setCreatingTerm(false); }}>
-          <section className="create-modal is-term-creator" role="dialog" aria-modal="true" aria-labelledby="term-create-modal-title">
+      <Dialog open={creatingTerm} onOpenChange={(open) => { if (!locked) setCreatingTerm(open); }}>
+          <DialogContent className="is-term-creator" aria-describedby={undefined}>
             <header className="create-modal-head">
-              <div className="create-modal-heading"><p className="eyebrow">QUẢN LÝ KỲ THI</p><h2 id="term-create-modal-title">Tạo kỳ thi</h2></div>
-              <button className="icon-button" type="button" aria-label="Đóng tạo kỳ học" disabled={locked} onClick={() => setCreatingTerm(false)}><LuX aria-hidden="true" /></button>
+              <div className="create-modal-heading"><DialogTitle>Tạo kỳ thi</DialogTitle></div>
+              <Button variant="ghost" size="icon" type="button" aria-label="Đóng hộp thoại" disabled={locked} onClick={() => setCreatingTerm(false)}><LuX aria-hidden="true" /></Button>
             </header>
             <form className="create-modal-body term-create-modal-form" onSubmit={(event) => void createTerm(event)}>
-              <label className="term-create-waves-toggle"><input type="checkbox" checked={withWaves} disabled={locked} onChange={(event) => setWithWaves(event.target.checked)} /><span>Tạo sẵn B3W (3 tuần), B5W (5 tuần), B10W (10 tuần)</span></label>
               <div className="term-create-modal-fields">
-                <label>Kỳ<DropdownSelect portal ariaLabel="Chọn mùa kỳ" value={season} onChange={setSeason} options={['SP', 'SU', 'FA'].map((value) => ({ value, label: `${value} · ${SEASON_LABELS[value]}` }))} placeholder="Chọn kỳ" /></label>
-                <label>Năm<input type="number" min={2020} max={2100} value={year} disabled={locked} onChange={(event) => setYear(Number(event.target.value) || new Date().getFullYear())} /></label>
-                <label className="is-wide">Tên kỳ (tùy chọn)<input value={termName} disabled={locked} onChange={(event) => setTermName(event.target.value)} placeholder={`Kỳ ${SEASON_LABELS[season]} ${year}`} maxLength={120} autoComplete="off" /></label>
-                <label>Bắt đầu<input type="date" value={termStart} disabled={locked} onChange={(event) => { datesTouched.current = true; setTermStart(event.target.value); }} required /></label>
-                <label>Kết thúc<input type="date" value={termEnd} disabled={locked} onChange={(event) => { datesTouched.current = true; setTermEnd(event.target.value); }} required /></label>
+                <label className="is-wide">Mã kỳ<Input value={termCode} disabled={locked} onChange={(event) => changeTermCode(event.target.value)} pattern={TERM_CODE_PATTERN} minLength={2} maxLength={TERM_CODE_MAX_LENGTH} autoComplete="off" required /></label>
+                <label className="is-wide">Tên kỳ (tùy chọn)<Input value={termName} disabled={locked} onChange={(event) => setTermName(event.target.value)} placeholder={termCode ? `Kỳ ${termCode}` : undefined} maxLength={120} autoComplete="off" /></label>
+                <label>Bắt đầu<Input type="date" value={termStart} max={termEnd || undefined} disabled={locked} onChange={(event) => { datesTouched.current = true; setTermStart(event.target.value); }} required /></label>
+                <label>Kết thúc<Input type="date" value={termEnd} min={termStart || undefined} disabled={locked} onChange={(event) => { datesTouched.current = true; setTermEnd(event.target.value); }} required /></label>
               </div>
+              {termStart && termEnd && termStart > termEnd ? <p className="flash error" role="alert">Ngày kết thúc phải từ ngày bắt đầu trở đi.</p> : null}
               {error ? <p className="flash error" role="alert">{error}</p> : null}
               <footer className="term-modal-actions">
-                <button className="button secondary" type="button" disabled={locked} onClick={() => setCreatingTerm(false)}>Hủy</button>
-                <button className="button primary" type="submit" disabled={locked || !termStart || !termEnd}>{pending === 'create-term' ? 'Đang tạo…' : 'Tạo kỳ thi'}</button>
+                <Button variant="secondary" type="button" disabled={locked} onClick={() => setCreatingTerm(false)}>Hủy</Button>
+                <Button type="submit" disabled={locked || Boolean(termStart && termEnd && termStart > termEnd) || !termStart || !termEnd}>{pending === 'create-term' ? 'Đang tạo…' : 'Tạo kỳ thi'}</Button>
               </footer>
             </form>
-          </section>
-        </div>, document.body,
-      ) : null}
+          </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(closingTerm)} onOpenChange={(open) => { if (!open && !locked) setClosingTerm(null); }}>
+        {closingTerm && <DialogContent className="is-term-creator">
+          <header className="create-modal-head"><div className="create-modal-heading"><DialogTitle>Đóng kỳ {closingTerm.code}?</DialogTitle></div></header>
+          <div className="create-modal-body term-create-modal-form">
+            <DialogDescription>Tất cả đợt trong kỳ sẽ đóng. Phiên nháp và phiên đã lên lịch sẽ bị hủy. Phiên đang thi sẽ kết thúc ngay. Bài đã nộp và lịch sử lượt thi vẫn tra cứu được.</DialogDescription>
+            {error ? <p className="flash error" role="alert">{error}</p> : null}
+            <footer className="term-modal-actions">
+              <Button type="button" variant="secondary" disabled={locked} onClick={() => setClosingTerm(null)}>Quay lại</Button>
+              <Button type="button" variant="destructive" disabled={locked} onClick={() => void run('close-term', () => calendarRequest(`/api/v1/exam-terms/${closingTerm.id}/close`, { method: 'POST' }), `Đã đóng kỳ ${closingTerm.code}.`).then((ok) => { if (ok) setClosingTerm(null); })}>{pending === 'close-term' ? 'Đang đóng…' : 'Đóng kỳ thi'}</Button>
+            </footer>
+          </div>
+        </DialogContent>}
+      </Dialog>
       <section className={!activeTerm ? styles.directory : view === 'overview' || view === 'sessions' ? undefined : 'panel term-board'} aria-label={activeTerm?.name ?? 'Danh sách kỳ thi'}>
-        {error && !creatingTerm && !addingWaveTerm && confirm?.kind !== 'term' ? <div className="flash error" role="alert">{error}</div> : null}
+        {error && !creatingTerm && !closingTerm && !addingWaveTerm && confirm?.kind !== 'term' ? <div className="flash error" role="alert">{error}</div> : null}
         {notice ? <div className="flash success" role="status">{notice}</div> : null}
         {!activeTerm && (terms.length ? <TermDirectory terms={terms} onOpen={onNavigate} /> : (
           <div className="empty-state directory-empty">
@@ -221,15 +234,17 @@ export default function ExamTermsManager({ terms, activeTerm, view, waveId, onNa
         {activeTerm && view === 'overview' && <>
           <SemesterOverview term={activeTerm} now={now} locked={locked}
             onEdit={() => openTermEdit(activeTerm)} onCreate={() => openAddWave(activeTerm)}
+            onCloseTerm={() => { setError(''); setNotice(''); setClosingTerm(activeTerm); }}
             onDelete={() => setConfirm({ kind: 'term', id: activeTerm.id, label: activeTerm.code })}
+            onRestore={() => void run(`restore-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}/unarchive`, { method: 'POST' }), `Đã khôi phục kỳ ${activeTerm.code}.`)}
             onNavigate={onNavigate}>
             {editTermId === activeTerm.id ? (
               <div className="term-inline-form">
                 <label>Tên kỳ<Input autoFocus value={editTerm.name} onChange={(event) => setEditTerm({ ...editTerm, name: event.target.value })} maxLength={120} required minLength={2} /></label>
-                <label>Bắt đầu<Input type="date" value={editTerm.startsAt} onChange={(event) => setEditTerm({ ...editTerm, startsAt: event.target.value })} required /></label>
-                <label>Kết thúc<Input type="date" value={editTerm.endsAt} onChange={(event) => setEditTerm({ ...editTerm, endsAt: event.target.value })} required /></label>
+                <label>Bắt đầu<Input type="date" value={editTerm.startsAt} max={editTerm.endsAt || undefined} onChange={(event) => setEditTerm({ ...editTerm, startsAt: event.target.value })} required /></label>
+                <label>Kết thúc<Input type="date" value={editTerm.endsAt} min={editTerm.startsAt || undefined} onChange={(event) => setEditTerm({ ...editTerm, endsAt: event.target.value })} required /></label>
                 <div className="term-inline-actions">
-                  <button className="button primary compact" type="button" disabled={locked || editTerm.name.trim().length < 2 || !editTerm.startsAt || !editTerm.endsAt} onClick={() => void run(`edit-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}`, {
+                  <button className="button primary compact" type="button" disabled={locked || editTerm.name.trim().length < 2 || !editTerm.startsAt || !editTerm.endsAt || editTerm.startsAt > editTerm.endsAt} onClick={() => void run(`edit-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}`, {
                     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ name: editTerm.name.trim(), startsAt: isoFromDate(editTerm.startsAt), endsAt: isoFromDate(editTerm.endsAt, true) }),
                   }), `Đã cập nhật kỳ ${activeTerm.code}.`).then((ok) => { if (ok) setEditTermId(''); })}>Lưu</button>
@@ -291,13 +306,14 @@ export default function ExamTermsManager({ terms, activeTerm, view, waveId, onNa
       {confirm?.kind === 'term' && activeTerm && confirm.id === activeTerm.id && (
         <Dialog open onOpenChange={open => { if (!open && !locked) setConfirm(null); }}>
           <DialogContent className="term-delete-modal" role="alertdialog">
-            <div className="term-delete-icon"><LuTrash2 aria-hidden="true" /></div>
-            <DialogTitle>Xóa kỳ {activeTerm.code}?</DialogTitle>
-            <DialogDescription>Toàn bộ đợt trong kỳ cũng sẽ bị xóa. Kỳ đang có ca thi sẽ không thể xóa.</DialogDescription>
+            <div className="term-delete-icon"><LuCalendarRange aria-hidden="true" /></div>
+            <DialogTitle>Lưu trữ kỳ {activeTerm.code}?</DialogTitle>
+            <DialogDescription>Kỳ thi sẽ được ẩn khỏi danh sách chính. Phiên thi, đợt thi và lịch sử vẫn được giữ.</DialogDescription>
             {error ? <p className="flash error" role="alert">{error}</p> : null}
             <footer className="term-delete-actions">
               <button className="button secondary" type="button" disabled={locked} onClick={() => setConfirm(null)}>Hủy</button>
-              <button className="button danger-quiet" type="button" disabled={locked} onClick={() => void run(`del-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}`, { method: 'DELETE' }), `Đã xóa kỳ ${activeTerm.code}.`).then((ok) => { if (ok) onTermDeleted(activeTerm.code); })}>{pending === `del-term-${activeTerm.id}` ? 'Đang xóa…' : 'Xóa kỳ'}</button>
+              <Button variant="secondary" type="button" disabled={locked} onClick={() => setConfirm(null)}>Hủy</Button>
+              <Button variant="default" type="button" disabled={locked} onClick={() => void run(`archive-term-${activeTerm.id}`, () => calendarRequest(`/api/v1/exam-terms/${activeTerm.id}/archive`, { method: 'POST' }), `Đã lưu trữ kỳ ${activeTerm.code}.`).then((ok) => { if (ok) onTermArchived(activeTerm.code); })}>{pending === `archive-term-${activeTerm.id}` ? 'Đang lưu trữ…' : 'Lưu trữ kỳ'}</Button>
             </footer>
           </DialogContent>
         </Dialog>

@@ -1,4 +1,4 @@
-const CODE_PATTERN = /^([A-Z0-9]{1,8})_([A-Z0-9]{1,8})_(\d{8})(?:_(\d{3,}))?$/;
+const CODE_PATTERN = /^([A-Z0-9-]{1,24})_([A-Z0-9]{1,8})_(\d{8})(?:_(\d{3,}))?$/;
 
 export function examCodeBase(termCode: string, waveCode: string, startsAt: string) {
   const date = new Date(startsAt);

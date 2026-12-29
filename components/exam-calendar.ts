@@ -2,6 +2,7 @@ export type ExamWave = {
   id: string; termId: string; code: string; name: string;
   startsAt: string; endsAt: string; sortOrder: number; sessionCount: number; slotCount?: number;
   studentCount?: number; roomCount?: number; subjectCount?: number;
+  closedAt?: string | null;
 };
 
 export type ExamSlot = {
@@ -9,13 +10,18 @@ export type ExamSlot = {
 };
 
 export type ExamTerm = {
-  id: string; code: string; season: 'SP' | 'SU' | 'FA'; year: number; name: string;
+  id: string; code: string; season: 'SP' | 'SU' | 'FA' | null; year: number; name: string;
   startsAt: string; endsAt: string; sessionCount: number; waves: ExamWave[];
+  closedAt?: string | null;
+  archivedAt?: string | null;
 };
 
-export const SEASON_LABELS: Record<string, string> = { SP: 'Spring', SU: 'Summer', FA: 'Fall' };
+export const TERM_CODE_MAX_LENGTH = 24;
+export const TERM_CODE_PATTERN = '[A-Z0-9]+(?:\\x2D[A-Z0-9]+)*';
+export const TERM_CODE_HINT = '2–24 ký tự. Dùng chữ in hoa, số và dấu gạch ngang giữa các nhóm, ví dụ SP28 hoặc DEMO-2028.';
 export type WaveState = 'open' | 'upcoming' | 'closed';
-export function waveState(wave: { startsAt: string; endsAt: string }, now = Date.now()): WaveState {
+export function waveState(wave: { startsAt: string; endsAt: string; closedAt?: string | null }, now = Date.now()): WaveState {
+  if (wave.closedAt) return 'closed';
   if (now < new Date(wave.startsAt).getTime()) return 'upcoming';
   if (now >= new Date(wave.endsAt).getTime()) return 'closed';
   return 'open';
@@ -24,10 +30,10 @@ export const termState = waveState;
 export const WAVE_STATE_LABELS: Record<WaveState, string> = { open: 'Đang mở', upcoming: 'Sắp diễn ra', closed: 'Đã đóng' };
 
 export function currentTerm(terms: ExamTerm[], now = Date.now()): ExamTerm | null {
-  return terms.find((term) => now >= new Date(term.startsAt).getTime() && now < new Date(term.endsAt).getTime()) ?? null;
+  return terms.find((term) => termState(term, now) === 'open') ?? null;
 }
 export function nextTerm(terms: ExamTerm[], now = Date.now()): ExamTerm | null {
-  return terms.filter((term) => new Date(term.startsAt).getTime() > now).sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())[0] ?? null;
+  return terms.filter((term) => termState(term, now) === 'upcoming').sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())[0] ?? null;
 }
 
 const dayFmt = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -58,13 +64,18 @@ export async function calendarRequest<T>(path: string, init?: RequestInit): Prom
   if (!response.ok) {
     const code = typeof body?.error === 'string' ? body.error : '';
     const messages: Record<string, string> = {
-      TERM_ALREADY_EXISTS: 'Kỳ học này đã tồn tại.',
-      TERM_TOO_SHORT_FOR_DEFAULT_WAVES: 'Kỳ học phải dài ít nhất 10 tuần để tạo đủ các đợt mặc định.',
+      TERM_ALREADY_EXISTS: 'Mã kỳ thi đã tồn tại.',
+      INVALID_TERM_CODE: TERM_CODE_HINT,
+      TERM_CLOSED: 'Kỳ thi đã đóng.',
+      TERM_ARCHIVED: 'Kỳ thi đã lưu trữ.',
+      TERM_WINDOW_CONFLICTS_WITH_WAVES: 'Khoảng ngày mới phải bao trọn các đợt thi trong kỳ.',
+      WAVE_OUTSIDE_TERM_WINDOW: 'Thời gian đợt thi phải nằm trong kỳ.',
+      PARTICIPATION_CHANGED: 'Trạng thái lượt thi vừa thay đổi. Hãy thử lại.',
       WAVE_CODE_ALREADY_EXISTS: 'Mã đợt đã tồn tại trong kỳ.',
       WAVE_DURATION_MISMATCH: 'Mã B3W, B5W hoặc B10W phải có khung ngày đúng 3, 5 hoặc 10 tuần.',
-      TERM_IN_USE: 'Kỳ đang có ca thi nên không thể xóa.',
+      TERM_IN_USE: 'Kỳ đang có ca thi.',
       WAVE_IN_USE: 'Đợt đang có ca thi nên không thể xóa.',
-      TERM_WINDOW_CONFLICTS_WITH_SESSIONS: 'Khung kỳ mới sẽ làm ca nháp, đã lên lịch hoặc đang thi nằm ngoài kỳ.',
+      TERM_WINDOW_CONFLICTS_WITH_SESSIONS: 'Khung kỳ mới sẽ làm phiên chưa kết thúc nằm ngoài kỳ.',
       WAVE_WINDOW_CONFLICTS_WITH_SESSIONS: 'Khung đợt mới sẽ làm ca nháp, đã lên lịch hoặc đang thi nằm ngoài đợt.',
       TERM_NOT_FOUND: 'Không tìm thấy kỳ học.',
       WAVE_NOT_FOUND: 'Không tìm thấy đợt thi.',

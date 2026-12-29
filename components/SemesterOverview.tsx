@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   LuArrowDownUp, LuArrowRight, LuCalendarDays, LuChevronLeft, LuChevronRight,
-  LuEllipsis, LuPencil, LuPlus, LuSearch, LuTrash2, LuX,
+  LuArchive, LuEllipsis, LuLock, LuPencil, LuPlus, LuSearch, LuX,
 } from 'react-icons/lu';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
@@ -30,12 +30,14 @@ type OverviewProps = {
   locked: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  onRestore: () => void;
+  onCloseTerm: () => void;
   onCreate: () => void;
   onNavigate: (id: string, view: TermView, waveId?: string) => void;
   children: ReactNode;
 };
 
-export function SemesterOverview({ term, now, locked, onEdit, onDelete, onCreate, onNavigate, children }: OverviewProps) {
+export function SemesterOverview({ term, now, locked, onEdit, onDelete, onRestore, onCloseTerm, onCreate, onNavigate, children }: OverviewProps) {
   const [more, setMore] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState('');
@@ -97,7 +99,7 @@ export function SemesterOverview({ term, now, locked, onEdit, onDelete, onCreate
         <p>{term.code} <span>·</span> {date(term.startsAt)} – {date(term.endsAt)}</p>
       </div>
       <div className={styles.actions}>
-        <Button variant="outline" disabled={locked} onClick={onEdit}><LuPencil />Sửa kỳ thi</Button>
+        <Button variant="outline" disabled={locked || Boolean(term.closedAt || term.archivedAt)} onClick={onEdit}><LuPencil />Sửa kỳ thi</Button>
         <div className={styles.menu} onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setMore(false);
         }} onKeyDown={event => {
@@ -105,7 +107,10 @@ export function SemesterOverview({ term, now, locked, onEdit, onDelete, onCreate
         }}>
           <Button ref={menuButton} variant="outline" size="icon" aria-label="Thao tác khác" aria-expanded={more} disabled={locked} onClick={() => setMore(!more)}><LuEllipsis /></Button>
           {more && <div className={styles.options}>
-            <Button variant="ghost" onClick={() => { setMore(false); onDelete(); }}><LuTrash2 />Xóa kỳ thi</Button>
+            {!term.archivedAt && waveState(term, now) !== 'closed' && <Button variant="ghost" onClick={() => { setMore(false); onCloseTerm(); }}><LuLock />Đóng kỳ sớm</Button>}
+            {term.archivedAt
+              ? <Button variant="ghost" onClick={() => { setMore(false); onRestore(); }}>Khôi phục kỳ</Button>
+              : <Button variant="ghost" onClick={() => { setMore(false); onDelete(); }}><LuArchive />Lưu trữ kỳ</Button>}
           </div>}
         </div>
       </div>
@@ -121,7 +126,7 @@ export function SemesterOverview({ term, now, locked, onEdit, onDelete, onCreate
     <section className={styles.surface} aria-labelledby="semester-batches">
       <div className={styles.sectionHead}>
         <h2 id="semester-batches" ref={heading} tabIndex={-1}>Đợt thi trong kỳ <Badge variant="secondary" aria-live="polite">{invalidRange ? '—' : results.length}</Badge></h2>
-        <Button disabled={locked} onClick={onCreate} aria-haspopup="dialog"><LuPlus />Tạo đợt thi</Button>
+        <Button disabled={locked || Boolean(term.closedAt || term.archivedAt)} onClick={onCreate} aria-haspopup="dialog"><LuPlus />Tạo đợt thi</Button>
       </div>
       <div className={styles.filters}>
         <label><LuSearch aria-hidden="true" /><Input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }}
@@ -137,7 +142,7 @@ export function SemesterOverview({ term, now, locked, onEdit, onDelete, onCreate
           options={[
             { value: 'order', label: 'Thứ tự đợt' }, { value: 'latest', label: 'Bắt đầu muộn nhất' },
             { value: 'earliest', label: 'Bắt đầu sớm nhất' }, { value: 'code', label: 'Mã đợt A–Z' },
-          ].map(option => ({ ...option, leading: <LuArrowDownUp aria-hidden="true" /> }))} />
+          ].map(option => ({ ...option, leading: <LuArrowDownUp className="wave-sort-icon" aria-hidden="true" /> }))} />
         {filtered && <Button variant="ghost" onClick={() => reset()}><LuX />Xóa lọc</Button>}
       </div>
       {datesOpen && <div className={styles.dates}>

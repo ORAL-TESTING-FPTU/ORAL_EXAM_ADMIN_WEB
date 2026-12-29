@@ -325,6 +325,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       SESSION_REQUIRES_PROCTOR: 'Phân công ít nhất một giám thị trước khi mở phiên.',
       SESSION_REQUIRES_CANDIDATE: 'Thêm ít nhất một thí sinh vào ca trước khi bắt đầu.',
       EXAM_PACKAGE_NOT_IMPORTED: 'Nạp đề thi hợp lệ trước khi mở phiên.',
+      TERM_CLOSED: 'Kỳ thi đã đóng.',
       EXAM_BANK_NO_UNUSED_FORM: 'Kho đề môn này đã hết đề chưa dùng cho phần thi này. Hãy nhập thêm đề đã duyệt.',
       EXAM_BANK_SLOT_NOT_PLANNED: 'Ca này chưa có nhóm đề. Mở kho đề của môn và chọn Chia đề theo ca.',
       EXAM_BANK_EMPTY_ROSTER: 'Phiên chưa có danh sách sinh viên để phát đề.',
@@ -820,7 +821,7 @@ export default function AdminDashboard() {
   }, []);
   const selectedTerm = selected ? terms.find((item) => item.id === selected.termId) : null;
   const selectedWave = selectedTerm?.waves.find((item) => item.id === selected?.waveId) ?? null;
-  const selectedScheduleValid = Boolean(selected && selectedTerm && selectedWave
+  const selectedScheduleValid = Boolean(selected && selectedTerm && !selectedTerm.closedAt && selectedWave
     && new Date(selected.endsAt).getTime() - new Date(selected.startsAt).getTime() >= 15 * 60_000
     && new Date(selected.endsAt).getTime() - new Date(selected.startsAt).getTime() <= 8 * 60 * 60_000
     && new Date(selected.startsAt).getTime() >= new Date(selectedTerm.startsAt).getTime()
@@ -1128,9 +1129,9 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     if (!terms.length || draftTermId) return;
-    const term = currentTerm(terms) ?? terms[terms.length - 1];
-    const wave = term.waves.find((item) => waveState(item) === 'open') ?? term.waves[0];
-    if (wave) applyDraftPlacement(term.id, wave.id);
+    const term = currentTerm(terms) ?? terms.findLast((item) => !item.closedAt);
+    const wave = term?.waves.find((item) => waveState(item) === 'open') ?? term?.waves[0];
+    if (term && wave) applyDraftPlacement(term.id, wave.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [terms, draftTermId]);
 
@@ -1701,7 +1702,7 @@ export default function AdminDashboard() {
               terms={terms} activeTerm={workspace} view={view} waveId={route?.waveId}
               busy={busy} onChanged={load} onNavigate={openTerm} onCatalog={leaveTerm}
               now={clientNow}
-              onTermDeleted={code => { setNotice(`Đã xóa kỳ ${code}.`); openTerm(); }}
+              onTermArchived={code => { setNotice(`Đã lưu trữ kỳ ${code}.`); openTerm(); }}
               sessionPanel={workspace && view === 'overview' && (sessionsFailed
                 ? <div className="flash error" role="alert">Không tải được phiên thi. <Button variant="outline" onClick={() => void load()}>Thử lại</Button></div>
                 : <SemesterSessions sessions={sessions} termId={workspace.id} now={clientNow}
@@ -1709,7 +1710,7 @@ export default function AdminDashboard() {
                     onAll={() => openTerm(workspace.id, 'sessions')} />)}
               sessionBrowser={workspace && view === 'sessions' && (sessionsFailed
                 ? <div className="flash error" role="alert">Không tải được phiên thi. <Button variant="outline" onClick={() => void load()}>Thử lại</Button></div>
-                : <TermSessionBrowser onCalendarCreate={busy ? undefined : createFromCalendar} scope={workspace} sessions={sessions} terms={terms} selectedId={selected?.id} clientNow={clientNow}
+                : <TermSessionBrowser onCalendarCreate={busy || workspace.closedAt ? undefined : createFromCalendar} scope={workspace} sessions={sessions} terms={terms} selectedId={selected?.id} clientNow={clientNow}
                     openSession={id => { leaveTerm('sessions'); openSession(id); }}
                     emptyState={<div className="empty-state" role="status"><LuCalendarDays aria-hidden="true" /><strong>Kỳ này chưa có phiên thi.</strong></div>} />)}
             />
