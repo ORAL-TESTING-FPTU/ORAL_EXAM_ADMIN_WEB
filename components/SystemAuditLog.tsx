@@ -106,6 +106,10 @@ export default function SystemAuditLog() {
   const requestRef = useRef(0);
   const copyTimeoutRef = useRef<number | undefined>(undefined);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
   const load = useCallback(async () => {
     const requestId = ++requestRef.current;
     setLoading(true);

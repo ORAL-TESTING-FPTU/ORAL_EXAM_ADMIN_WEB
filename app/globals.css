@@ -1872,6 +1872,57 @@ div.syslog-stat{cursor:default}
 @media(max-width:560px){.syslog-stats{column-gap:28px;row-gap:22px;padding:12px 14px}.syslog-stat{padding:5px 8px;margin:-5px -8px}.syslog-stat>small{font-size:9px}.syslog-toolbar .dropdown-select{flex:1}.syslog-refresh{flex:1}}
 @media(prefers-reduced-motion:reduce){.syslog-spin,.syslog-skeleton-row,.syslog-skeleton-row span,.syslog-detail{animation:none}.syslog-expand svg,.syslog-auto-track,.syslog-auto-track i,.syslog-table-wrap,.syslog-row,.syslog-stat{transition:none}}
 
+@media (max-width: 560px) {
+  .syslog-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px 3px;
+    padding: 10px 8px;
+  }
+
+  .syslog-stats .syslog-stat {
+    min-width: 0;
+    margin: 0;
+    padding: 5px 3px;
+  }
+
+  .syslog-stats .syslog-stat > span {
+    align-items: flex-start;
+    gap: 3px;
+    font-size: 8px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+
+  .syslog-stats .syslog-stat > span i { margin-top: 2px; }
+  .syslog-stats .syslog-stat > strong { font-size: 14px; }
+  .syslog-stats .syslog-stat > small { font-size: 8px; line-height: 1.25; }
+
+  .syslog-toolbar .student-directory-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    justify-content: stretch;
+    gap: 8px;
+  }
+
+  .syslog-toolbar .syslog-search {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .syslog-toolbar .dropdown-select {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .syslog-toolbar .syslog-auto { grid-column: 2; grid-row: 2; }
+  .syslog-toolbar .syslog-refresh { grid-column: 3; grid-row: 2; flex: none; }
+}
+
 /* Candidate roster */
 .cand-card{overflow:hidden;border:1px solid #e3ebe6;border-radius:12px;background:#fff}
 .cand-card .roster-form{width:100%;max-width:none;grid-template-columns:minmax(240px,440px) auto minmax(0,1fr);align-items:center;gap:10px;margin:0;padding:12px 14px;border:0;border-bottom:1px solid #e7ede9;border-radius:0;background:#fafcfb}
