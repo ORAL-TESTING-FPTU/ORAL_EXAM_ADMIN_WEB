@@ -24,6 +24,9 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
   });
   const responseHeaders = new Headers(upstream.headers);
   for (const name of DROP_RESPONSE_HEADERS) responseHeaders.delete(name);
+  // Preserve separate cookies when a sign-in clears its transaction and sets a session.
+  responseHeaders.delete('set-cookie');
+  for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append('set-cookie', cookie);
   return new Response(upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,

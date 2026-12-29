@@ -1285,6 +1285,13 @@
 .form-grid select{height:36px;border:1px solid #dfe6e1;border-radius:7px;padding:0 10px;color:#35483f;outline:none;background:#fff;font-size:11px;min-width:0}.form-grid select:focus{border-color:#5b9b8a;box-shadow:0 0 0 3px #eaf4f0}
 .dev-login-group{display:grid;gap:8px}.dev-login-group p{margin:2px 0;color:#75847c;font-size:10px;font-weight:600}.dev-login-group .dev-login{justify-content:flex-start}
 .login-error{display:flex;align-items:flex-start;gap:10px;padding:12px 13px;border:1px solid #f0d3cd;border-radius:9px;background:#fff8f6;color:#873f35}.login-error>svg{flex:none;margin-top:1px;color:#b75a4d}.login-error p{margin:0;font-size:11px;line-height:1.55;overflow-wrap:anywhere}
+.login-google{display:grid;gap:10px}
+.login-google .login-divider{margin:0;color:#53645b;font-size:11px}
+.login-google-button{position:relative;width:100%;border:1px solid #d8e2dc;background:#fff;color:#344054;box-shadow:none}
+.login-google-button svg{position:absolute;left:14px;flex:none}
+.login-google-button:hover:not(:disabled){background:#f7faf8;border-color:#b9d1c5}
+.login-google-button:focus-visible{outline:3px solid #cce5d9;outline-offset:2px}
+
 
 /* Staff account administration */
 .directory-heading h2{font-size:15px}

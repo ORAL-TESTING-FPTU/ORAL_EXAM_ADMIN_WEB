@@ -3,10 +3,12 @@
 import Image from 'next/image';
 import { FormEvent, useState } from 'react';
 import { LuCircleAlert, LuLockKeyhole, LuMail, LuZap } from 'react-icons/lu';
+import GoogleStaffSignIn from '@/components/GoogleStaffSignIn';
 
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 const showDevLogin = process.env.NODE_ENV === 'development'
   && (!API || API.includes('localhost') || API.includes('127.0.0.1') || API.includes('[::1]'));
+const googleAuth = API + '/api/v1/auth/google';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -102,6 +104,7 @@ export default function LoginPage() {
             </label>
             {error ? <div className="login-error" role="alert"><LuCircleAlert aria-hidden="true" size={17} /><p>{error}</p></div> : null}
             <button className="button primary full" disabled={busy}>{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</button>
+            <GoogleStaffSignIn endpoint={googleAuth} disabled={busy} onBusy={setBusy} onError={setError} />
             {showDevLogin ? <div className="dev-login-group" aria-label="Đăng nhập nhanh theo vai trò">
               <p>Đăng nhập nhanh (Dev)</p>
               {(['ADMIN', 'COUNCIL', 'PROCTOR'] as const).map((role) => (
