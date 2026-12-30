@@ -97,7 +97,7 @@ stateDiagram-v2
     SCHEDULED --> CANCELLED: Hủy phiên
 ```
 
-Các chuyển trạng thái trên khớp với luồng phiên hiện có. Hủy khi phiên đang diễn ra cần quyết định riêng về quyền thao tác và cách xử lý bài đã tiếp nhận. Khi mở phiên, kiểm tra lịch, phòng, môn, phiên bản đề và phân công giám thị. Khi kết thúc, ngừng nhận lượt bắt đầu mới. Thời gian gia hạn tải lên, nếu có, áp dụng cho bài đã bắt đầu.
+Các chuyển trạng thái trên khớp với luồng phiên hiện có. Hủy khi phiên đang diễn ra cần quyết định riêng về quyền thao tác và cách xử lý bài đã tiếp nhận. Khi mở phiên, kiểm tra lịch, phòng, môn, phiên bản đề và phân công giám thị. Khi kết thúc, ngừng nhận lượt bắt đầu mới. Thời gian tải bù chỉ áp dụng cho audio đã thu trong giờ thi.
 
 ```mermaid
 stateDiagram-v2

@@ -1169,8 +1169,8 @@
 .submission-state::before { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: #b7c2bb; content: ''; }
 .submission-state.receipted,.submission-state.completed { color: #26715c; }
 .submission-state.receipted::before,.submission-state.completed::before { background: #39a078; }
-.submission-state.locked { color: #5d6f9c; }
-.submission-state.locked::before { background: #6683b5; }
+.submission-state.archived { color: #5d6f9c; }
+.submission-state.archived::before { background: #6683b5; }
 .submission-state.open,.submission-state.finalizing,.submission-state.in_progress { color: #8b691d; }
 .submission-state.open::before,.submission-state.finalizing::before,.submission-state.in_progress::before { background: #d29b36; }
 .submission-library-panel .submission-table th { padding: 10px 15px; }

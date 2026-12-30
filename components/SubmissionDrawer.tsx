@@ -12,7 +12,7 @@ import { Button } from './ui/button';
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 
 export const submissionLabels: Record<string, string> = {
-  OPEN: 'Đang làm', FINALIZING: 'Đang hoàn tất', RECEIPTED: 'Đã nộp', LOCKED: 'Đã khóa',
+  OPEN: 'Đang làm', FINALIZING: 'Đang hoàn tất', RECEIPTED: 'Đã nộp',
 };
 
 type Recording = {
@@ -37,7 +37,7 @@ type Question = {
 };
 export type SubmissionDetail = {
   submission: {
-    id: string; status: string; receiptId: string | null; startedAt: string; submittedAt: string;
+    id: string; status: string | null; receiptId: string | null; startedAt: string; submittedAt: string | null;
     candidate: { id: string; candidateRef: string; fullName: string; studentUsername: string | null };
     session: { id: string; code: string; name: string; subject: string; examCode: string | null; status: string };
   };
@@ -160,7 +160,7 @@ export default function SubmissionDrawer({ submissionId, canManageParticipation,
           <div><h2>{detail?.submission.candidate.fullName ?? (detailLoading ? 'Đang tải bài làm…' : 'Bài làm')}</h2>{detail ? <p>{detail.submission.candidate.studentUsername ?? detail.submission.candidate.candidateRef} · {detail.submission.session.code} · {detail.submission.session.name}</p> : null}</div>
         </div>
         <div className="submission-drawer-side">
-          {detail ? <Badge variant={detail.submission.receiptId ? 'default' : 'secondary'}>{detail.submission.receiptId ? 'Đã nộp' : submissionLabels[detail.submission.status] ?? detail.submission.status}</Badge> : null}
+          {detail ? <Badge variant={detail.submission.receiptId ? 'default' : 'secondary'}>{detail.submission.receiptId ? 'Đã nộp' : detail.submission.status ? submissionLabels[detail.submission.status] ?? detail.submission.status : 'Lưu trữ · Chưa có biên nhận'}</Badge> : null}
           <Button variant="ghost" size="icon" type="button" aria-label="Đóng chi tiết" onClick={onClose}><LuX aria-hidden="true" /></Button>
         </div>
       </header>

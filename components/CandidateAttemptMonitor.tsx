@@ -6,7 +6,6 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from './
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
-import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import styles from './CandidateAttemptMonitor.module.css';
 
@@ -43,7 +42,8 @@ type AttemptMonitor = {
   sessionStatus: string;
   deadlineAt: string | null;
   deadlineExpired: boolean;
-  canExtend: boolean;
+  autoSubmit?: boolean;
+  audioNeedsReview?: boolean;
   canClose: boolean;
   submissions: Array<{
     id: string; sequenceNo: number; receivedAt: string | null; status: string;
@@ -60,15 +60,12 @@ export type CandidateAttemptMonitorProps = {
   sessionId: string;
   sessionCandidateId: string;
   canManageParticipation?: boolean;
-  answerDetail?: { startedAt: string; receiptId: string | null; submittedAt: string };
+  answerDetail?: { startedAt: string; receiptId: string | null; submittedAt: string | null };
   onRefresh?: () => void;
 };
 
 const participationErrors: Record<string, string> = {
-  DEADLINE_EXTENSION_MUST_BE_FUTURE: 'Hạn mới phải sau thời điểm hiện tại.',
-  DEADLINE_EXTENSION_MUST_EXTEND: 'Hạn mới phải sau hạn nộp hiện tại.',
   SUBMISSION_DEADLINE_NOT_REACHED: 'Lượt dự thi chưa hết hạn nộp.',
-  EXAM_SESSION_NOT_OPEN: 'Ca đã đóng. Chỉ có thể gia hạn khi ca đang mở.',
   CANDIDATE_NOT_IN_PROGRESS: 'Lượt dự thi đã đổi trạng thái. Hãy làm mới để kiểm tra.',
   SUBMISSION_NOT_OPEN: 'Bài thi đã đổi trạng thái. Hãy làm mới để kiểm tra.',
 };
@@ -108,7 +105,7 @@ function Monitor({ sessionId, sessionCandidateId, canManageParticipation, answer
   const [request, setRequest] = useState<{ before: string | null }>({ before: null });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const [action, setAction] = useState<'extend' | 'close' | null>(null);
+  const [closing, setClosing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState('');
   const candidatePath = `${API}/api/v1/exam-sessions/${encodeURIComponent(sessionId)}/candidates/${encodeURIComponent(sessionCandidateId)}`;
@@ -146,29 +143,24 @@ function Monitor({ sessionId, sessionCandidateId, canManageParticipation, answer
 
   async function updateParticipation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!action || saving) return;
+    if (!closing || saving) return;
     const form = new FormData(event.currentTarget);
     const reason = String(form.get('reason') ?? '').trim();
     if (reason.length < 5) { setActionError('Nhập lý do từ 5 ký tự trở lên.'); return; }
-    const selectedDeadline = new Date(`${form.get('deadline')}:00+07:00`);
-    if (action === 'extend' && !Number.isFinite(selectedDeadline.getTime())) {
-      setActionError('Nhập hạn nộp mới theo giờ Việt Nam.');
-      return;
-    }
     setSaving(true);
     setActionError('');
     try {
-      const response = await fetch(`${candidatePath}/${action === 'extend' ? 'deadline' : 'not-submitted'}`, {
-        method: action === 'extend' ? 'PATCH' : 'POST',
+      const response = await fetch(`${candidatePath}/not-submitted`, {
+        method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(action === 'extend' ? { reason, deadlineAt: selectedDeadline.toISOString() } : { reason }),
+        body: JSON.stringify({ reason }),
       });
       if (!response.ok) {
         const result = await response.json().catch(() => null);
         throw new Error(participationErrors[result?.error] ?? 'Không cập nhật được lượt dự thi.');
       }
-      setAction(null);
+      setClosing(false);
       load();
       onRefresh?.();
     } catch (cause) {
@@ -183,7 +175,8 @@ function Monitor({ sessionId, sessionCandidateId, canManageParticipation, answer
   let participationLabel = monitor && (!answerDetail || ['ABSENT', 'CANCELLED', 'NOT_SUBMITTED'].includes(monitor.participationStatus))
     ? participationLabels[monitor.participationStatus] : '';
   if (monitor?.participationStatus === 'IN_PROGRESS') {
-    if (monitor.sessionStatus === 'COMPLETED') participationLabel = 'Ca đã đóng, chờ xử lý lượt';
+    if (monitor.autoSubmit && (monitor.deadlineExpired || monitor.sessionStatus === 'COMPLETED')) participationLabel = 'Hết giờ, hệ thống đang chốt bài';
+    else if (monitor.sessionStatus === 'COMPLETED') participationLabel = 'Ca đã đóng, chờ xử lý lượt';
     else if (monitor.deadlineExpired) participationLabel = 'Hết hạn nộp, chờ xử lý lượt';
   }
   return <section className={styles.monitor} aria-label="Theo dõi lượt dự thi" aria-busy={busy}>
@@ -200,20 +193,21 @@ function Monitor({ sessionId, sessionCandidateId, canManageParticipation, answer
       </dl>
       {busy && !monitor ? <span className={styles.loading} role="status">Đang tải lượt dự thi…</span> : null}
       {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-      {monitor && canManageParticipation && (monitor.canExtend || monitor.canClose) ? <div className={styles.management}>
-        {action ? <form key={action} className={styles.form} onSubmit={(event) => void updateParticipation(event)}>
-          {action === 'extend' ? <label>Hạn nộp mới (giờ Việt Nam)<Input name="deadline" type="datetime-local" required disabled={saving} /></label> : null}
-          <label>{action === 'extend' ? 'Lý do gia hạn' : 'Lý do đóng lượt'}
+      {monitor?.audioNeedsReview && <Alert variant="destructive">
+        <AlertDescription>Bài đã được chốt. Có bản ghi thiếu hoặc xác minh thất bại. Hãy đối soát audio trước khi chấm điểm.</AlertDescription>
+      </Alert>}
+      {monitor && canManageParticipation && monitor.canClose ? <div className={styles.management}>
+        {closing ? <form className={styles.form} onSubmit={(event) => void updateParticipation(event)}>
+          <label>Lý do đóng lượt
             <Textarea name="reason" required minLength={5} maxLength={500} rows={2} disabled={saving} />
           </label>
           {actionError ? <Alert variant="destructive"><AlertDescription>{actionError}</AlertDescription></Alert> : null}
           <div className={styles.manageActions}>
-            <Button type="submit" variant={action === 'extend' ? 'default' : 'destructive'} size="sm" disabled={saving}>{saving ? 'Đang lưu…' : action === 'extend' ? 'Xác nhận gia hạn' : 'Xác nhận đóng lượt'}</Button>
-            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setAction(null); setActionError(''); }}>Hủy</Button>
+            <Button type="submit" variant="destructive" size="sm" disabled={saving}>{saving ? 'Đang lưu…' : 'Xác nhận đóng lượt'}</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => { setClosing(false); setActionError(''); }}>Hủy</Button>
           </div>
         </form> : <div className={styles.manageActions}>
-          {monitor.canExtend ? <Button type="button" variant="secondary" size="sm" onClick={() => setAction('extend')}>Gia hạn nộp bài</Button> : null}
-          {monitor.canClose ? <Button type="button" variant="destructive" size="sm" onClick={() => setAction('close')}>Đóng lượt chưa chốt</Button> : null}
+          <Button type="button" variant="destructive" size="sm" onClick={() => setClosing(true)}>Đóng lượt chưa chốt</Button>
         </div>}
       </div> : null}
     </div>

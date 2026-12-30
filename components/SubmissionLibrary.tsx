@@ -15,11 +15,11 @@ import { plainText } from '@/utils/plainText';
 const API = process.env.NEXT_PUBLIC_API_BASE ?? 'http://localhost:8080';
 const PAGE_SIZES = [10, 20, 50];
 const submissionLabels: Record<string, string> = {
-  OPEN: 'Đang làm', FINALIZING: 'Đang hoàn tất', RECEIPTED: 'Đã nộp', LOCKED: 'Đã khóa',
+  OPEN: 'Đang làm', FINALIZING: 'Đang hoàn tất', RECEIPTED: 'Đã nộp',
 };
-function submissionLabel(status: string, receiptId?: string | null) {
-  if (receiptId) return status === 'LOCKED' ? 'Đã nộp · Đã khóa' : 'Đã nộp';
-  if (status === 'LOCKED') return 'Đã khóa · Chưa có biên nhận';
+function submissionLabel(status: string | null, receiptId?: string | null) {
+  if (receiptId) return 'Đã nộp';
+  if (!status) return 'Lưu trữ · Chưa có biên nhận';
   return submissionLabels[status] ?? status;
 }
 const recordingLabels: Record<string, string> = {
@@ -29,7 +29,7 @@ const recordingLabels: Record<string, string> = {
 type SessionOption = { id: string; code: string; name: string };
 type SubmissionRow = {
   id: string;
-  submissionStatus: string;
+  submissionStatus: string | null;
   receiptId: string | null;
   startedAt: string;
   updatedAt: string;
@@ -69,7 +69,7 @@ type Question = {
 };
 type SubmissionDetail = {
   submission: {
-    id: string; status: string; receiptId: string | null; startedAt: string; submittedAt: string;
+    id: string; status: string | null; receiptId: string | null; startedAt: string; submittedAt: string | null;
     candidate: { id: string; candidateRef: string; fullName: string; studentUsername: string | null };
     session: { id: string; code: string; name: string; subject: string; examCode: string | null; status: string };
   };
@@ -283,7 +283,7 @@ export default function SubmissionLibrary({ sessions, candidateView, canManagePa
             <td><div className="submission-student"><span className="avatar submission-card-avatar" aria-hidden="true">{initials(row.fullName)}</span><strong>{row.fullName}</strong><span>{row.studentUsername ?? row.candidateRef}{row.studentUsername && row.studentUsername !== row.candidateRef ? ` · ${row.candidateRef}` : ''}</span></div></td>
             <td data-label="Ca thi / mã đề"><div className="submission-session"><strong>{row.sessionCode} · {row.sessionName}</strong><span>{row.sessionSubject}{row.examCode ? ` · ${row.examCode}` : ''}</span></div></td>
             <td data-label="Đã trả lời"><span className="submission-answer-count">{row.answeredCount} câu <small>({row.writtenCount} viết · {row.audioCount} nói)</small></span></td>
-            <td data-label="Trạng thái"><span className={`submission-state ${row.submissionStatus.toLowerCase()}`}>{submissionLabel(row.submissionStatus, row.receiptId)}</span></td>
+            <td data-label="Trạng thái"><span className={`submission-state ${row.submissionStatus?.toLowerCase() ?? 'archived'}`}>{submissionLabel(row.submissionStatus, row.receiptId)}</span></td>
              <td><button className="button secondary submission-open" type="button" onClick={() => setSelectedId(row.id)}><LuClipboardList aria-hidden="true" />Xem bài làm</button></td>
           </tr>)}
         </tbody></DataTable>
